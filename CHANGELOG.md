@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.32.5](https://github.com/honzapav/portuni/compare/v0.32.4...v0.32.5) (2026-12-01)
+
+
+### Bug Fixes
+
+* **deps:** bump glob to 14.0.6 (GHSA-qxr8-q827-836c) ([#669](https://github.com/honzapav/portuni/issues/669)) ([e08caee](https://github.com/honzapav/portuni/commit/e08caee56b646a504db9cc1c54095035f5e3037d))
+* **deps:** bump ws, terser, cookie and override minimatch in apps/web ([#671](https://github.com/honzapav/portuni/issues/671)) ([caca1aa](https://github.com/honzapav/portuni/commit/caca1aa44da6ab67abfe8db4fbf86bbb999e0d99))
+
 ## [0.32.4](https://github.com/honzapav/portuni/compare/v0.32.3...v0.32.4) (2026-11-27)
 
 
