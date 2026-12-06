@@ -1,0 +1,13 @@
+# Every 5 minutes: deploy the tip of main when verify allows it (docs/deploy.md).
+# Installed by a human as /etc/systemd/system/portuni-deploy.timer.
+[Unit]
+Description=Portuni: deploy the tip of main every 5 minutes
+
+[Timer]
+OnBootSec=5min
+OnUnitInactiveSec=5min
+AccuracySec=30s
+Persistent=false
+
+[Install]
+WantedBy=timers.target

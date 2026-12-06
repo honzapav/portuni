@@ -1,0 +1,38 @@
+# Portuni server (api.portuni.com; docs/deploy.md). Runs the release `current`
+# points at; deploy/release.sh switches it and restarts this unit (the sudo rule
+# deploy/sudoers.d/portuni). Listens only on loopback: HOST and PORTUNI_PORT are
+# set on the command line, so no value in the EnvironmentFile can open another
+# interface or port; Caddy and release.sh (HEALTH_URL) expect 127.0.0.1:4011.
+# Installed by a human as /etc/systemd/system/portuni.service.
+[Unit]
+Description=Portuni server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=portuni
+Group=portuni
+EnvironmentFile=/etc/portuni/portuni.env
+# PORTUNI_REVISION=<sha> of the release, reported by /health; read at every
+# start, so it follows `current`. Optional: without it the server starts and
+# release.sh, which waits for the SHA in /health, goes back to the previous release.
+EnvironmentFile=-/opt/portuni/current/revision.env
+# Runtime state of the server (runners.json, read-file spill, ...) lives
+# outside the releases, which are replaced on every deployment.
+# HOME too: anything a library keeps under ~ lands there, the only writable path.
+Environment=PORTUNI_DATA_DIR=/opt/portuni/data
+Environment=HOME=/opt/portuni/data
+WorkingDirectory=/opt/portuni/data
+ExecStart=/usr/bin/env HOST=127.0.0.1 PORTUNI_PORT=4011 node /opt/portuni/current/dist/index.js
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ReadWritePaths=/opt/portuni/data
+
+[Install]
+WantedBy=multi-user.target

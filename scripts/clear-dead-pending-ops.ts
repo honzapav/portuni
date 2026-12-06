@@ -15,7 +15,7 @@
 //
 // Dry run by default. Pass --apply to delete. Requires TURSO_URL +
 // TURSO_AUTH_TOKEN in the environment (the production values live in
-// /opt/portuni/portuni.env on the VPS).
+// /etc/portuni/portuni.env on the droplet).
 //
 //   node --import tsx scripts/clear-dead-pending-ops.ts            # dry run
 //   node --import tsx scripts/clear-dead-pending-ops.ts --apply

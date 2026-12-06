@@ -29,6 +29,7 @@ rest are optional tunables with code defaults. Grep check:
 | `PORTUNI_ALLOWED_HOSTS` | loopback | Extra allowed `Host` headers |
 | `PORTUNI_MAX_BODY_BYTES` | 5 MB | Request body cap |
 | `PORTUNI_LOG_REQUESTS` | off | `1` = one-line access log per request, ending in `id=<request id>` (#573) |
+| `PORTUNI_REVISION` | unset | Commit SHA (40 hex) the process runs, reported as `revision` by `GET /health`. Set by the release's `revision.env` on the droplet (`docs/deploy.md`); `deploy/release.sh` keeps a release only when `/health` answers with its SHA. Anything but a full SHA is ignored |
 
 ## MCP
 
