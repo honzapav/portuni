@@ -20,7 +20,7 @@ Pořadí pro smyčku. Postupuj podle číslovaného pořadí níže; issue ber, 
 - **Gate** je `scripts/agent-gate.sh` a musí být zelený. `npm run test:pglite` běží v CI na každém PR; při změně schématu nebo dotazů ho spusť ručně a výsledek napiš do PR. **Tělo PR obsahuje souhrnné řádky** z `npm test`, `npm --prefix apps/web run build` a `npm --prefix sites/docs run build`, plus důkazy, které si daná issue vyžádá (názvy nových testů, výstupy grepů, čísla měření). „Zelená na obou driverech" znamená výpis obou běhů.
 - **Žádné čekání přes `setTimeout` v testech** – fake timery nebo injektované časovače.
 - Dokumentaci k chování měň ve stejné větvi jako kód (`sites/docs/`, `docs/architecture/`, `CLAUDE.md`).
-- Batch PR: jedna větev, jeden PR, titul podle Conventional Commits se scope podle obsahu dávky. Nemerguj. Serverové změny se po mergi nasazují samy (`deploy-server.yml`).
+- Batch PR: jedna větev, jeden PR, titul podle Conventional Commits se scope podle obsahu dávky. Nemerguj. Serverové změny se po mergi nasazují samy (`deploy/release.sh` na serveru, `docs/deploy.md`).
 
 ## Už hotové, nepředělávej
 

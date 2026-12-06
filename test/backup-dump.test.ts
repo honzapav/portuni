@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { createClient, type Client } from "@libsql/client";
 import { ulid } from "ulid";
 import { ensureSchemaOn } from "../apps/server/infra/schema.js";
-import { dumpDatabaseSql } from "../apps/server/infra/backup.js";
+import { checkDumpSql, dumpDatabaseSql } from "../apps/server/infra/backup.js";
+import { parseBackupArgs } from "../scripts/backup-turso.js";
 
 let dir: string;
 
@@ -97,4 +98,87 @@ describe("dumpDatabaseSql", () => {
       `mid-dump write must not appear in the dump (writeError=${String(writeError)})`,
     );
   });
+});
+
+// deploy/release.sh deploys nothing unless the pre-deploy backup passes this
+// check, so each row is a way a dump can look fine on disk and still not be
+// a backup.
+describe("checkDumpSql", () => {
+  async function goodDump(): Promise<{ sql: string; expected: Record<string, number> }> {
+    const { db } = await seededDb(":memory:");
+    const expected: Record<string, number> = {};
+    const sql = await dumpDatabaseSql(db, ({ table, rows }) => {
+      expected[table] = rows;
+    });
+    return { sql, expected };
+  }
+
+  it("passes a dump that restores with the same rows per table", async () => {
+    const { sql, expected } = await goodDump();
+    const r = await checkDumpSql(sql, { minBytes: 1000, expected });
+    assert.deepEqual(r.problems, []);
+    assert.equal(r.ok, true);
+    assert.equal(r.rows.nodes, 2);
+    assert.equal(r.rows.edges, 1);
+  });
+
+  const rows: Array<[string, (sql: string) => string, RegExp, number?]> = [
+    ["smaller than the minimum", (s) => s, /bytes \(< 100000000\)/, 100_000_000],
+    ["empty file", () => "", /dump has 0 bytes \(< 1\)/, 1],
+    ["truncated: no closing COMMIT", (s) => s.slice(0, Math.floor(s.length / 2)), /truncated/],
+    ["not a Portuni dump", (s) => s.replace("-- Portuni Turso backup", "-- something else"), /no Portuni header/],
+    [
+      "does not restore (broken statement)",
+      (s) => s.replace("INSERT INTO \"nodes\"", "INSERT INTO \"nodes_missing\""),
+      /does not restore/,
+    ],
+    [
+      "nodes empty (migration 017 class)",
+      (s) => s.split("\n").filter((l) => !l.startsWith('INSERT INTO "nodes"') && !l.startsWith('INSERT INTO "edges"')).join("\n"),
+      /table nodes: 2 rows dumped, 0 restored.*table nodes has no rows/,
+    ],
+    [
+      "a row lost on the way",
+      (s) => s.replace(/^INSERT INTO "edges".*\n/m, ""),
+      /table edges: 1 rows dumped, 0 restored/,
+    ],
+  ];
+  for (const [name, mutate, problem, minBytes] of rows) {
+    it(`refuses a dump: ${name}`, async () => {
+      const { sql, expected } = await goodDump();
+      const r = await checkDumpSql(mutate(sql), { minBytes: minBytes ?? 0, expected });
+      assert.equal(r.ok, false);
+      assert.match(r.problems.join("; "), problem);
+    });
+  }
+
+  it("requires rows in nodes even without expected counts", async () => {
+    const db = createClient({ url: ":memory:" });
+    await ensureSchemaOn(db);
+    const sql = await dumpDatabaseSql(db);
+    const r = await checkDumpSql(sql, { minBytes: 0 });
+    assert.equal(r.ok, false);
+    assert.deepEqual(r.problems, ["table nodes has no rows"]);
+  });
+});
+
+describe("parseBackupArgs", () => {
+  it("defaults to ~/backups and 100000 bytes", () => {
+    const a = parseBackupArgs([]);
+    assert.match(a.outDir, /backups$/);
+    assert.equal(a.minBytes, 100_000);
+  });
+
+  it("reads --out-dir and --min-bytes", () => {
+    assert.deepEqual(parseBackupArgs(["--out-dir", "/opt/portuni/backups", "--min-bytes", "5"]), {
+      outDir: "/opt/portuni/backups",
+      minBytes: 5,
+    });
+  });
+
+  for (const argv of [["--min-bytes", "x"], ["--out-dir"], ["--other", "1"]]) {
+    it(`refuses ${JSON.stringify(argv)}`, () => {
+      assert.throws(() => parseBackupArgs(argv), /usage: backup-turso/);
+    });
+  }
 });

@@ -176,12 +176,13 @@ The verification gate for agents and humans alike is `scripts/agent-gate.sh`
   clearing the pre-release flag alone**; `releases/latest` follows the
   `make_latest` pin, which `gh release edit --prerelease=false` never sends.
   Full flow: `CONTRIBUTING.md`, `docs/release-process.md`.
-- **The server deploys itself from CI.** `deploy-server.yml` runs on every
-  green CI run on `main`, skips commits touching nothing under `apps/server/`,
-  and runs `scripts/deploy-vps.sh` with `PORTUNI_SKIP_QA=1`; the pre-migration
-  Turso backup is kept as a workflow artifact for 30 days. A laptop deploy
-  still works and needs the Turso vars that live only in
-  `/opt/portuni/portuni.env` on the VPS.
+- **The server deploys itself by pull, not from CI.** A timer on the droplet
+  runs `deploy/release.sh` as `portuni`: only commits merged through a PR with
+  a green push run of `CI`, skips ranges touching nothing the server runs,
+  takes and checks a Turso backup before every switch, goes back to the
+  previous release when `/health` does not report the new revision. GitHub
+  has no access to the server; there is no deploy workflow and no laptop
+  deploy. `docs/deploy.md`.
 - **Update the public docs site (`sites/docs/`) in the same branch as any
   behaviour, tool or API change.** release-please never touches it. Before
   merging a release PR, grep `sites/docs/src` for the changed concept and run

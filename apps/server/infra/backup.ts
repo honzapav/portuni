@@ -1,6 +1,7 @@
 // SQL dump of the whole database (schema + data + indexes + triggers).
 // Used by scripts/backup-turso.ts; extracted here so the dump logic is
 // testable without executing the script's filesystem side effects.
+// checkDumpSql is the check deploy/release.sh relies on before it deploys.
 //
 // All reads happen inside ONE read transaction: SQLite gives a stable
 // snapshot for its duration, so a write landing mid-dump (an agent storing
@@ -8,7 +9,7 @@
 // a node that was captured in an earlier statement's view of the world.
 // A backup that might not restore cleanly fails exactly when it is needed.
 
-import type { Client, Transaction } from "@libsql/client";
+import { type Client, createClient, type Transaction } from "@libsql/client";
 
 export interface DumpProgress {
   table: string;
@@ -76,4 +77,67 @@ export async function dumpDatabaseSql(
   } finally {
     tx.close();
   }
+}
+
+interface DumpCheck {
+  ok: boolean;
+  /** Why the dump is not a usable backup; empty when ok. */
+  problems: string[];
+  /** Rows per table in the restored copy. */
+  rows: Record<string, number>;
+}
+
+// Tables a production backup must hold rows of. Migration 017 once emptied
+// `nodes` on production (docs/lessons-learned.md §7); a dump without nodes
+// would restore an empty graph.
+const REQUIRED_ROWS = ["nodes"];
+
+/**
+ * Is `sql` a backup that restores? deploy/release.sh deploys nothing unless
+ * this passes (scripts/backup-turso.ts --check). Checks, in order: the size
+ * (a truncated or empty dump), the frame dumpDatabaseSql writes (header,
+ * closing COMMIT), then restores the dump into an in-memory database and
+ * compares the rows per table with `expected` (the counts read while
+ * dumping), and requires rows in REQUIRED_ROWS.
+ */
+export async function checkDumpSql(
+  sql: string,
+  opts: { minBytes: number; expected?: Record<string, number> },
+): Promise<DumpCheck> {
+  const problems: string[] = [];
+  const rows: Record<string, number> = {};
+  const bytes = Buffer.byteLength(sql);
+  if (bytes < opts.minBytes) problems.push(`dump has ${bytes} bytes (< ${opts.minBytes})`);
+  if (!sql.startsWith("-- Portuni Turso backup\n")) problems.push("dump has no Portuni header");
+  if (!sql.endsWith("\nCOMMIT;\nPRAGMA foreign_keys=ON;\n")) {
+    problems.push("dump does not end with COMMIT (truncated)");
+  }
+  if (problems.length > 0) return { ok: false, problems, rows };
+
+  const restored = createClient({ url: ":memory:" });
+  try {
+    await restored.executeMultiple(sql);
+    const tables = await restored.execute(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+    );
+    for (const t of tables.rows) {
+      const name = t.name as string;
+      const c = await restored.execute(`SELECT COUNT(*) AS c FROM "${name}"`);
+      rows[name] = Number(c.rows[0]?.c ?? 0);
+    }
+  } catch (e) {
+    problems.push(`dump does not restore: ${e instanceof Error ? e.message : String(e)}`);
+    return { ok: false, problems, rows };
+  } finally {
+    restored.close();
+  }
+  for (const [table, n] of Object.entries(opts.expected ?? {})) {
+    if (rows[table] !== n) {
+      problems.push(`table ${table}: ${n} rows dumped, ${rows[table] ?? "no table"} restored`);
+    }
+  }
+  for (const table of REQUIRED_ROWS) {
+    if (!rows[table]) problems.push(`table ${table} has no rows`);
+  }
+  return { ok: problems.length === 0, problems, rows };
 }
