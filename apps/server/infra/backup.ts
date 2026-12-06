@@ -28,6 +28,22 @@ function quoteValue(v: unknown): string {
   return `'${String(v).replace(/'/g, "''")}'`;
 }
 
+function quoteIdent(name: string): string {
+  return `"${name.replace(/"/g, '""')}"`;
+}
+
+// The columns an INSERT may name, in table order. SQLite computes generated
+// columns (audit_log.audit_node_id) and rejects any explicit value for them
+// ("cannot INSERT into generated column"), so a dump that copied SELECT *
+// into its INSERTs never restored once audit_log had a row. PRAGMA
+// table_xinfo marks them: hidden 2 = generated VIRTUAL, 3 = generated
+// STORED, 1 = hidden column of a virtual table; 0 = an ordinary column.
+// The restored table recomputes the generated values from its own DDL.
+async function storedColumns(tx: Transaction, table: string): Promise<string[]> {
+  const info = await tx.execute(`PRAGMA table_xinfo(${quoteIdent(table)})`);
+  return info.rows.filter((c) => Number(c.hidden) === 0).map((c) => c.name as string);
+}
+
 async function dumpWithin(
   tx: Transaction,
   onProgress?: (p: DumpProgress) => void | Promise<void>,
@@ -44,13 +60,13 @@ async function dumpWithin(
     const tableName = t.name as string;
     const tableDdl = (t.sql as string | null) ?? "";
     if (tableDdl) chunks.push(`${tableDdl};\n\n`);
-    const rows = await tx.execute(`SELECT * FROM "${tableName}"`);
-    const cols = rows.columns;
+    const cols = await storedColumns(tx, tableName);
+    const table = quoteIdent(tableName);
+    const colList = cols.map(quoteIdent).join(",");
+    const rows = await tx.execute(`SELECT ${colList} FROM ${table}`);
     for (const r of rows.rows) {
-      const vals = cols.map((c) => quoteValue((r as Record<string, unknown>)[c]));
-      chunks.push(
-        `INSERT INTO "${tableName}" (${cols.map((c) => `"${c}"`).join(",")}) VALUES (${vals.join(",")});\n`,
-      );
+      const vals = cols.map((_, i) => quoteValue(r[i]));
+      chunks.push(`INSERT INTO ${table} (${colList}) VALUES (${vals.join(",")});\n`);
     }
     if (rows.rows.length > 0) chunks.push("\n");
     if (onProgress) await onProgress({ table: tableName, rows: rows.rows.length });

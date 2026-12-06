@@ -60,6 +60,95 @@ describe("dumpDatabaseSql", () => {
     assert.ok(Number(trg.rows[0].c) > 0, "triggers must be part of the dump");
   });
 
+  // Class: SELECT * returns columns an INSERT may not name. A generated
+  // column (VIRTUAL or STORED) is computed by SQLite and rejects any
+  // explicit value, so a dump that copies it into INSERT never restores.
+  // Each row builds a database, dumps it, restores the dump, and compares
+  // every table read back with the source database itself -- the expected
+  // rows come from SQLite, not from the dump code.
+  const columnCases: Array<[string, string[]]> = [
+    [
+      "VIRTUAL generated column (audit_log.audit_node_id shape)",
+      [
+        "CREATE TABLE t (id TEXT PRIMARY KEY, detail TEXT, nid TEXT GENERATED ALWAYS AS (json_extract(detail, '$.node_id')) VIRTUAL)",
+        `INSERT INTO t (id, detail) VALUES ('a', '{"node_id":"N1"}'), ('b', NULL)`,
+      ],
+    ],
+    [
+      "STORED generated column",
+      [
+        "CREATE TABLE t (id INTEGER PRIMARY KEY, a INTEGER, doubled INTEGER GENERATED ALWAYS AS (a * 2) STORED)",
+        "INSERT INTO t (a) VALUES (1), (21)",
+      ],
+    ],
+    [
+      "generated column between ordinary columns",
+      [
+        "CREATE TABLE t (id TEXT PRIMARY KEY, g TEXT AS (upper(name)), name TEXT, tail TEXT)",
+        "INSERT INTO t (id, name, tail) VALUES ('a', 'x', 'end')",
+      ],
+    ],
+    [
+      "generated column added by ALTER TABLE (migration 033 path)",
+      [
+        "CREATE TABLE t (id TEXT PRIMARY KEY, detail TEXT)",
+        `INSERT INTO t VALUES ('a', '{"node_id":"N2"}')`,
+        "ALTER TABLE t ADD COLUMN nid TEXT GENERATED ALWAYS AS (json_extract(detail, '$.node_id')) VIRTUAL",
+        "CREATE INDEX t_nid ON t(nid)",
+      ],
+    ],
+    [
+      "identifiers with a double quote",
+      [
+        `CREATE TABLE "we""ird" ("co""l" TEXT, plain TEXT, g TEXT AS ("co""l" || plain))`,
+        `INSERT INTO "we""ird" ("co""l", plain) VALUES ('q', 'p')`,
+      ],
+    ],
+  ];
+  for (const [name, statements] of columnCases) {
+    it(`restores a table with ${name}`, async () => {
+      const db = createClient({ url: ":memory:" });
+      for (const s of statements) await db.execute(s);
+      const sql = await dumpDatabaseSql(db);
+
+      const restored = createClient({ url: ":memory:" });
+      await restored.executeMultiple(sql);
+      const tables = await db.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'",
+      );
+      for (const t of tables.rows) {
+        const q = `SELECT * FROM "${String(t.name).replace(/"/g, '""')}" ORDER BY 1`;
+        const [want, got] = await Promise.all([db.execute(q), restored.execute(q)]);
+        assert.deepEqual(got.columns, want.columns);
+        const values = (rs: typeof want) => rs.rows.map((r) => rs.columns.map((_, i) => r[i]));
+        assert.deepEqual(values(got), values(want));
+      }
+    });
+  }
+
+  it("restores audit_log rows of the real schema (generated audit_node_id)", async () => {
+    const { db, nodeId } = await seededDb(":memory:");
+    await db.execute({
+      sql: "INSERT INTO users (id, email, name) VALUES ('01SOLO0000000000000000000', 'solo@example.com', 'Solo') ON CONFLICT DO NOTHING",
+      args: [],
+    });
+    await db.execute({
+      sql: "INSERT INTO audit_log (id, user_id, action, target_type, target_id, detail) VALUES (?, '01SOLO0000000000000000000', 'create_node', 'node', ?, ?)",
+      args: [ulid(), nodeId, JSON.stringify({ node_id: nodeId })],
+    });
+    const expected: Record<string, number> = {};
+    const sql = await dumpDatabaseSql(db, ({ table, rows }) => {
+      expected[table] = rows;
+    });
+    const r = await checkDumpSql(sql, { minBytes: 0, expected });
+    assert.deepEqual(r.problems, []);
+    assert.equal(r.rows.audit_log, 1);
+    const restored = createClient({ url: ":memory:" });
+    await restored.executeMultiple(sql);
+    const a = await restored.execute("SELECT audit_node_id FROM audit_log");
+    assert.equal(a.rows[0]?.audit_node_id, nodeId);
+  });
+
   it("is a consistent snapshot: a write landing mid-dump cannot appear in it", async () => {
     const url = `file:${join(dir, "snap.db")}`;
     const { db } = await seededDb(url);
