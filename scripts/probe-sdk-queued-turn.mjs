@@ -35,11 +35,17 @@ const SECOND = process.env.PROBE_SECOND ?? "A ještě pozdrav slovem ahoj.";
 // turn it lands. A manual probe, so a plain timer is fine here.
 const SECOND_AFTER_MS = Number(process.env.PROBE_SECOND_AFTER_MS ?? 100);
 
+/** @typedef {import("@anthropic-ai/claude-agent-sdk").SDKUserMessage} SDKUserMessage */
+
+/** @returns {AsyncIterable<SDKUserMessage> & { push(item: SDKUserMessage): void; end(): void }} */
 function pushQueue() {
+  /** @type {SDKUserMessage[]} */
   const buffer = [];
+  /** @type {((r: IteratorResult<SDKUserMessage>) => void) | null} */
   let waiter = null;
   let ended = false;
   return {
+    /** @param {SDKUserMessage} item */
     push(item) {
       if (waiter) {
         const resolve = waiter;
@@ -69,8 +75,10 @@ function pushQueue() {
   };
 }
 
+/** @type {{ uuid: string; text: string }[]} */
 const sent = [];
 const prompt = pushQueue();
+/** @param {string} text */
 const send = (text) => {
   const uuid = randomUUID();
   sent.push({ uuid, text });
@@ -95,6 +103,7 @@ const sendSecondLater = () => {
 };
 
 let results = 0;
+/** @type {string[]} */
 const answeredUuids = [];
 for await (const msg of q) {
   if (process.env.PROBE_TRACE === "1") {

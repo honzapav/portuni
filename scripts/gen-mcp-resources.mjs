@@ -25,6 +25,7 @@ const mdFiles = readdirSync(resourcesDir)
   .filter((f) => f.endsWith(".md"))
   .sort();
 
+/** @param {string} filename */
 function constName(filename) {
   return (
     basename(filename, ".md")

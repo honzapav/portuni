@@ -28,7 +28,8 @@ if (process.argv.includes("--server")) {
   const out = process.env.PROBE_OUT;
   const server = new Server({ name: "probe", version: "1.0.0" }, { capabilities: { tools: {} } });
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [] }));
-  server.oninitialized = async () => {
+  // oninitialized is a void callback; the probe body catches its own errors.
+  server.oninitialized = () => void (async () => {
     // Give the CLI time to install its elicitation handler after the
     // handshake; a request it gets earlier is answered `cancel` unseen.
     await new Promise((r) => setTimeout(r, Number(process.env.PROBE_DELAY_MS ?? 3000)));
@@ -50,7 +51,7 @@ if (process.argv.includes("--server")) {
     } catch (err) {
       writeFileSync(out, JSON.stringify({ error: String(err) }));
     }
-  };
+  })();
   await server.connect(new StdioServerTransport());
 } else {
   const { query } = await import("@anthropic-ai/claude-agent-sdk");
@@ -81,9 +82,12 @@ if (process.argv.includes("--server")) {
         if (answer === "interrupt") {
           // Stop while the dialog is open: does the SDK abort the
           // dialog's signal when the turn is interrupted?
+          /** @type {Promise<boolean>} */
           const aborted = new Promise((r) => options.signal.addEventListener("abort", () => r(true), { once: true }));
-          await q.interrupt().catch((err) => console.log(`interrupt threw: ${err?.message ?? err}`));
-          const seen = await Promise.race([aborted, new Promise((r) => setTimeout(() => r(false), 5000))]);
+          /** @type {Promise<boolean>} */
+          const timedOut = new Promise((r) => setTimeout(() => r(false), 5000));
+          await q.interrupt().catch((err) => console.log(`interrupt threw: ${err instanceof Error ? err.message : String(err)}`));
+          const seen = await Promise.race([aborted, timedOut]);
           console.log(`signal aborted after interrupt(): ${seen}`);
           console.log(`-> {"action":"cancel"}`);
           return { action: "cancel" };
