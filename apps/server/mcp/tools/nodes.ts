@@ -20,6 +20,7 @@ import {
 } from "../../domain/nodes.js";
 import { filterVisibleNodeIds, nodeVisibleTo } from "../../auth/node-access.js";
 import { guardNodeWrite } from "../write-gate.js";
+import { formatNodeRefs } from "./node-refs.js";
 import type { SessionCtx } from "../server.js";
 
 export function registerNodeTools(server: McpServer, ctx: SessionCtx): void {
@@ -318,9 +319,7 @@ export function registerNodeTools(server: McpServer, ctx: SessionCtx): void {
           args: [args.node_id],
         });
         if (children.rows.length > 0) {
-          const list = children.rows
-            .map((r) => `${String(r.type)}:${String(r.name)} (${String(r.id)})`)
-            .join("; ");
+          const list = formatNodeRefs(children.rows);
           return {
             content: [
               {

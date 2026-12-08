@@ -15,7 +15,7 @@ import { resolveNodeInfo } from "./node-info.js";
 import { buildNodeRoot } from "./remote-path.js";
 import { adoptFiles } from "./engine-mutations.js";
 import { sha256Buffer } from "./hash.js";
-import { mapWithConcurrency } from "./engine.js";
+import { mapWithConcurrency } from "./concurrency.js";
 import type { FileAdapter, FileRef } from "./types.js";
 import { assertRemoteCapable } from "./types.js";
 import { retryPendingFileOps, type RetryResult } from "./pending-ops.js";

@@ -24,9 +24,8 @@ import { CentralHttpError } from "./client.js";
 import {
   localHashFor,
   cleanupDeletedRemote,
-  diskHashMatching,
   indexEntriesByLocalPath,
-  takeUnmatched,
+  matchTombstoneEntry,
   PullDirtyLocalError,
   ROUTING_GUIDANCE,
 } from "../engine.js";
@@ -61,6 +60,7 @@ import {
 } from "../remote-path.js";
 import { loadMirrorIgnore, type MirrorIgnore } from "../mirror-ignore.js";
 import { withPathLock } from "../path-lock.js";
+import { mapWithConcurrency } from "../concurrency.js";
 import { md5Buffer, sha256Buffer, sha256File, statForCache } from "../hash.js";
 import type { NodeSyncInfo, SyncInfoFile } from "../sync-remote-api.js";
 import type { RemoteSweepResult } from "../remote-sweep.js";
@@ -137,28 +137,6 @@ export async function syncInfoByNode(
     for (const info of infos) out.set(info.node.id, info);
   }
   return out;
-}
-
-// Bounded-concurrency map (results keep input order). Mirrors the engine's
-// internal helper; exported for the agent boot wiring (desktop.ts backfill).
-export async function mapConcurrent<T, R>(
-  items: readonly T[],
-  limit: number,
-  fn: (item: T) => Promise<R>,
-): Promise<R[]> {
-  const results: R[] = new Array<R>(items.length);
-  let next = 0;
-  const worker = async (): Promise<void> => {
-    while (true) {
-      const idx = next++;
-      if (idx >= items.length) return;
-      results[idx] = await fn(items[idx]);
-    }
-  };
-  await Promise.all(
-    Array.from({ length: Math.min(Math.max(1, limit), items.length) }, () => worker()),
-  );
-  return results;
 }
 
 const SYNC_RUN_CONCURRENCY = Math.max(
@@ -353,8 +331,8 @@ async function statusScanForContext(
     deleted_local: [],
     deleted_remote: [],
   };
-  // Bounded fan-out; order of buckets stays deterministic via mapConcurrent.
-  const classified = await mapConcurrent(ctx.si.files, 8, (rec) => classifyRecord(ctx, rec));
+  // Bounded fan-out; order of buckets stays deterministic via mapWithConcurrency.
+  const classified = await mapWithConcurrency(ctx.si.files, 8, (rec) => classifyRecord(ctx, rec));
   for (const r of classified) {
     (out[r.bucket] as StatusFileEntry[]).push(r.entry);
   }
@@ -394,22 +372,14 @@ async function matchTombstonesForContext(
   // the record-alive check O(T*F) on top.
   const remotePathByFileId = new Map(ctx.si.files.map((f) => [f.id, f.remote_path]));
   for (const t of tombstones) {
-    let expectedLocal: string;
-    try {
-      expectedLocal = deriveLocalPath({
-        mirrorRoot: ctx.mirrorRoot,
-        nodeRoot: ctx.nodeRoot,
-        remotePath: t.remote_path,
-      }).normalize("NFC");
-    } catch {
-      continue;
-    }
-    const entry = takeUnmatched(entriesByLocalPath, expectedLocal, matchedPaths);
-    if (!entry) continue;
-    const st = await getFileState(t.file_id);
-    if (!st || st.last_synced_hash === null) continue;
-    const hash = await diskHashMatching(st.last_synced_hash, entry.local_path, entry.hash);
-    if (hash === null || hash !== st.last_synced_hash) continue;
+    const match = await matchTombstoneEntry(entriesByLocalPath, matchedPaths, {
+      mirrorRoot: ctx.mirrorRoot,
+      nodeRoot: ctx.nodeRoot,
+      remotePath: t.remote_path,
+      fileId: t.file_id,
+    });
+    if (!match) continue;
+    const { entry, hash } = match;
     if (t.record_alive && remotePathByFileId.get(t.file_id) === t.remote_path) {
       // The file's record moved right back to this exact path (the move
       // was undone) -- skip so a live file doesn't lose its file_state.
@@ -1275,7 +1245,7 @@ export async function resolveUnknownRemotes(
   if (unknown.length === 0) return [];
 
   const failures: Array<{ file_id: string; remote_path: string; error: string }> = [];
-  await mapConcurrent(unknown, 4, async (rec) => {
+  await mapWithConcurrency(unknown, 4, async (rec) => {
     const localPath = deriveLocalPath({
       mirrorRoot: ctx.mirrorRoot as string,
       nodeRoot: ctx.nodeRoot,
@@ -1383,7 +1353,7 @@ export async function syncRunCentral(
   // the next scan, i.e. local work again -- a push, never a pull (#420).
   result.errors.push(...cleanup.errors.map((e) => ({ ...e, sync_class: "push" as const })));
 
-  await mapConcurrent(scan.push_candidates, SYNC_RUN_CONCURRENCY, async (e) => {
+  await mapWithConcurrency(scan.push_candidates, SYNC_RUN_CONCURRENCY, async (e) => {
     if (!e.local_path || !mirrorRoot) {
       result.errors.push({
         file_id: e.file_id,
@@ -1407,7 +1377,7 @@ export async function syncRunCentral(
     }
   });
 
-  await mapConcurrent(scan.pull_candidates, SYNC_RUN_CONCURRENCY, async (e) => {
+  await mapWithConcurrency(scan.pull_candidates, SYNC_RUN_CONCURRENCY, async (e) => {
     try {
       await pullFileCentral(client, { userId: a.userId, nodeId: a.nodeId, entry: e, ctx });
       result.pulled.push({ file_id: e.file_id, filename: e.filename });
@@ -1481,7 +1451,7 @@ export async function syncRunCentral(
     }
     // registerFiles preserves input order, so pair by index.
     const pairs = registered.map((reg, i) => ({ reg, rel: relPaths[i] }));
-    await mapConcurrent(pairs, SYNC_RUN_CONCURRENCY, async ({ reg, rel }) => {
+    await mapWithConcurrency(pairs, SYNC_RUN_CONCURRENCY, async ({ reg, rel }) => {
       const u = byRelPath.get(rel);
       if (!u) return;
       try {
@@ -1708,7 +1678,7 @@ async function materializeAndRegenCentral(
   if (!allMirrors.find((m) => m.node_id === newNodeId)) {
     jobs.push({ mirror: newMirrorPath, nodeId: newNodeId });
   }
-  const results = await mapConcurrent(jobs, 6, async (j) => {
+  const results = await mapWithConcurrency(jobs, 6, async (j) => {
     const others = paths.filter((p) => p !== j.mirror);
     return materializeScopeConfig({
       currentMirror: j.mirror,

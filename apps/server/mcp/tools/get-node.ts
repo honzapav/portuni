@@ -3,6 +3,7 @@ import { getDb } from "../../infra/db.js";
 import { NodeRow } from "../../shared/types.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { buildContextPayload } from "./context.js";
+import { formatNodeRefs } from "./node-refs.js";
 import { getLocalMirror } from "../../domain/sync/local-db.js";
 import { deriveLocalPath, buildNodeRoot } from "../../domain/sync/remote-path.js";
 import { guardNodeRead, scopeExpansionError } from "../scope.js";
@@ -82,9 +83,7 @@ export function registerGetNodeTool(server: McpServer, ctx: SessionCtx): void {
           };
         }
         if (inScopeRows.length > 1) {
-          const matches = inScopeRows
-            .map((r) => `${String(r.type)}:${String(r.name)} (${String(r.id)})`)
-            .join("; ");
+          const matches = formatNodeRefs(inScopeRows);
           return {
             content: [
               {
