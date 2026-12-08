@@ -650,7 +650,11 @@ describe("sessions-client: a timed-out or dropped request is never delivered lat
       };
       const client = createSessionsClient({ transport });
       clients.push(client);
-      (status as unknown as (s: string) => void)("open");
+      const reportStatus = (s: "open" | "reconnecting" | "closed") => {
+        assert.ok(status, "the client subscribed to transport status");
+        status(s);
+      };
+      reportStatus("open");
       const req = settle(client.interrupt("S1"));
       mock.timers.tick(30_000);
       await flush();

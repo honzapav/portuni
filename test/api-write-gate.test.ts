@@ -16,6 +16,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { ulid } from "ulid";
+import { z } from "zod";
 import { openTestDb } from "./helpers/db.js";
 import type { DbClient } from "../apps/server/infra/db.js";
 import { ensureSchemaOn } from "../apps/server/infra/schema.js";
@@ -381,7 +382,7 @@ describe("REST file mutations: authorized on the file's own node", () => {
 
   async function fileRow(): Promise<{ filename: string } | undefined> {
     const r = await db.execute({ sql: "SELECT filename FROM files WHERE id = ?", args: [fileId] });
-    return r.rows[0] as unknown as { filename: string } | undefined;
+    return z.object({ filename: z.string() }).optional().parse(r.rows[0]);
   }
 
   it("DELETE through a visible node cannot reach a file on a hidden node", async () => {

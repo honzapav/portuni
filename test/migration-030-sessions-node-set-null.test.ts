@@ -11,6 +11,8 @@ import { runMigrations } from "../apps/server/infra/schema-migrations.js";
 import { runMigration030 } from "../apps/server/infra/schema.js";
 import { upsertSessionScopeRead, getSessionScope, getSession } from "../apps/server/domain/sessions.js";
 import { makeSharedDb } from "./helpers/shared-db.js";
+import { resultSet, unusedDbClient } from "./helpers/db.js";
+import type { DbClient, InStatement } from "../apps/server/infra/db.js";
 
 describe("migration 030 sessions.node_id ON DELETE SET NULL", () => {
   it("fresh install: sessions.node_id is ON DELETE SET NULL", async () => {
@@ -131,21 +133,22 @@ describe("migration 030 is a single-connection rebuild", () => {
   it("issues the rebuild through executeMultiple, not statement by statement", async () => {
     const scripts: string[] = [];
     const statements: string[] = [];
-    const fake = {
-      async execute(stmt: unknown) {
-        const sql = typeof stmt === "string" ? stmt : (stmt as { sql: string }).sql;
+    const fake: DbClient = {
+      ...unusedDbClient(),
+      async execute(stmt: InStatement) {
+        const sql = typeof stmt === "string" ? stmt : stmt.sql;
         statements.push(sql);
         // The only read the migration is allowed to do outside the script.
         if (/PRAGMA table_info\(sessions\)/i.test(sql)) {
-          return { rows: [{ name: "terminal_id" }] };
+          return resultSet([{ name: "terminal_id" }]);
         }
-        return { rows: [] };
+        return resultSet();
       },
       async executeMultiple(script: string) {
         scripts.push(script);
       },
     };
-    await runMigration030(fake as unknown as Parameters<typeof runMigration030>[0]);
+    await runMigration030(fake);
 
     assert.equal(scripts.length, 1, "the rebuild must be exactly one script");
     const script = scripts[0];

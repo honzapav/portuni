@@ -93,7 +93,7 @@ describe("createHttpCentralClient", () => {
     assert.equal(url.searchParams.get("baseVersion"), "old");
     assert.equal(url.searchParams.get("path"), "wip/a.md");
     assert.equal(calls[0].headers["content-type"], "application/octet-stream");
-    const body = calls[0].body as unknown as Buffer;
+    const body = calls[0].body;
     assert.ok(Buffer.isBuffer(body), "body is the file, not a JSON string");
     assert.deepEqual(body, Buffer.from("x"));
   });
@@ -439,12 +439,13 @@ describe("createHttpCentralClient", () => {
   // is content and never leaves the device
   // (docs/superpowers/specs/2026-09-22-local-sessions-design.md).
   it("exposes no session-event method", () => {
-    const c = createHttpCentralClient({ ...BASE, fetchImpl: fakeFetch([]).fetchImpl }) as unknown as Record<string, unknown>;
-    assert.equal(c.appendSessionEvents, undefined);
-    assert.equal(c.listSessionEvents, undefined);
+    const client = createHttpCentralClient({ ...BASE, fetchImpl: fakeFetch([]).fetchImpl });
+    const member = (name: string): unknown => Reflect.get(client, name);
+    assert.equal(member("appendSessionEvents"), undefined);
+    assert.equal(member("listSessionEvents"), undefined);
     // #462: nor a legacy-content download -- the central server has none.
-    assert.equal(c.listLegacySessionContent, undefined);
-    assert.equal(c.getLegacySessionContent, undefined);
+    assert.equal(member("listLegacySessionContent"), undefined);
+    assert.equal(member("getLegacySessionContent"), undefined);
   });
 
   it("changes GETs /changes with the cursor and the wait, and returns the feed's answer", async () => {
