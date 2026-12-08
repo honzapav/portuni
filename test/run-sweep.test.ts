@@ -18,6 +18,7 @@ import {
   parseProcessIdentity,
   sweepOrphanedRuns,
   sweepOrphanedRunsOn,
+  type RunSweepDeps,
 } from "../apps/server/domain/runner/run-sweep.js";
 import { writePidFile, readPidFile } from "../apps/server/domain/runner/pid-file.js";
 import { isProcessAlive } from "../apps/server/domain/runner/process-liveness.js";
@@ -109,11 +110,9 @@ describe("sweepOrphanedRuns (#325)", () => {
     // The real "ps -o command=" for a plain "sleep 300" never contains
     // "claude" -- fake the check so the test doesn't depend on renaming the
     // spawned process to prove the sweep's kill path.
-    // Only the (file, args, callback) form readProcessIdentity calls is faked;
-    // the dep is typed as the whole overloaded execFile.
-    const fakeExecFile = ((_cmd: string, _args: string[], cb: (err: Error | null, stdout: string) => void) => {
-      cb(null, "claude");
-    }) as typeof import("node:child_process").execFile;
+    const fakeExecFile: RunSweepDeps["execFile"] = (_cmd, _args, cb) => {
+      cb(null, "claude", "");
+    };
 
     const result = await sweepOrphanedRuns(shared.db, dataDir, {
       execFile: fakeExecFile,
@@ -255,13 +254,11 @@ describe("run sweep: pid identity (a reused pid is never killed)", () => {
     // ps reports a claude process that started well after the file: a
     // reused pid, e.g. the user's own interactive Claude Code.
     const later = new Date(Date.now() + 60_000);
-    // Only the (file, args, callback) form readProcessIdentity calls is faked;
-    // the dep is typed as the whole overloaded execFile.
-    const fakeExecFile = ((_cmd: string, _args: string[], cb: (err: Error | null, stdout: string) => void) => {
+    const fakeExecFile: RunSweepDeps["execFile"] = (_cmd, _args, cb) => {
       // Real lstart shape: "Sat Sep 13 20:15:03 2026".
       const d = later.toDateString().split(" ");
-      cb(null, `${d[0]} ${d[1]} ${d[2]} ${later.toTimeString().slice(0, 8)} ${d[3]} claude`);
-    }) as typeof import("node:child_process").execFile;
+      cb(null, `${d[0]} ${d[1]} ${d[2]} ${later.toTimeString().slice(0, 8)} ${d[3]} claude`, "");
+    };
 
     const result = await sweepOrphanedRuns(shared.db, dataDir, { execFile: fakeExecFile, sigtermGraceMs: 10 });
     assert.equal(result.killed, 0);

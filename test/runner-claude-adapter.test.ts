@@ -183,17 +183,17 @@ function fakeExec(
   responses: Record<string, { err?: Error; stdout?: string; stderr?: string }>,
   seen: string[] = [],
 ): CreateClaudeAdapterDeps["exec"] {
-  return ((
+  return (
     cmd: string,
     args: readonly string[],
     _opts: unknown,
     cb: (err: Error | null, stdout: string, stderr: string) => void,
-  ) => {
+  ): void => {
     seen.push(cmd);
     const key = args.join(" ");
     const r = responses[key] ?? { err: new Error("unexpected args") };
     cb(r.err ?? null, r.stdout ?? "", r.stderr ?? "");
-  }) as CreateClaudeAdapterDeps["exec"];
+  };
 }
 
 describe("categorizeTool / toolTitle", () => {
@@ -2218,10 +2218,10 @@ describe("Claude adapter: detect() without the process's working directory (#644
   it("passes an existing cwd to every probe instead of inheriting the process's", async () => {
     const cwds: unknown[] = [];
     // The callback form of execFile only (see fakeExec).
-    const exec = ((_cmd: string, args: readonly string[], opts: { cwd?: unknown }, cb: (err: Error | null, stdout: string) => void) => {
+    const exec: CreateClaudeAdapterDeps["exec"] = (_cmd, args, opts, cb) => {
       cwds.push(opts.cwd);
-      cb(null, args[0] === "--version" ? "1.2.3\n" : "Logged in\n");
-    }) as CreateClaudeAdapterDeps["exec"];
+      cb(null, args[0] === "--version" ? "1.2.3\n" : "Logged in\n", "");
+    };
     const adapter = createClaudeAdapter({ exec, resolveExecutable: resolveFake });
     await adapter.detect();
     assert.equal(cwds.length, 2);
