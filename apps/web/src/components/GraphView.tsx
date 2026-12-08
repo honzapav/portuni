@@ -955,6 +955,63 @@ function separateOverlappingOrgs(cy: Core): void {
 
 // settles we persist every leaf's resulting position so the next load
 // qualifies for the preset path.
+// Leaf (non-org) node positions, keyed by node id.
+function leafPositions(cy: Core): Map<string, { x: number; y: number }> {
+  const positions = new Map<string, { x: number; y: number }>();
+  cy.nodes().forEach((n) => {
+    if (n.data("type") === "organization") return;
+    const p = n.position();
+    positions.set(n.id(), { x: p.x, y: p.y });
+  });
+  return positions;
+}
+
+// Re-run the layout and show it as one motion: fcose runs with
+// `animate: false` so positions are computed synchronously, `postProcess`
+// moves nodes to where they should END UP, the leaves are snapped back to
+// their start positions inside cy.batch (so the rewind is not rendered), and
+// a single tween carries each leaf from start to target. `fit: false` leaves
+// the camera alone until the tween settles; then it fits and the positions
+// are persisted.
+function relayoutWithTween(
+  cy: Core,
+  options: FcoseLayoutOptions,
+  savePosition: (id: string, x: number, y: number) => void,
+  postProcess: () => void,
+): void {
+  const startPositions = leafPositions(cy);
+  const syncOptions: FcoseLayoutOptions = { ...options, animate: false, fit: false };
+  const layout = cy.layout(syncOptions);
+  layout.one("layoutstop", () => {
+    postProcess();
+    const targetPositions = leafPositions(cy);
+
+    cy.batch(() => {
+      cy.nodes().forEach((n) => {
+        const s = startPositions.get(n.id());
+        if (s) n.position(s);
+      });
+    });
+
+    const ANIM_MS = 700;
+    cy.nodes().forEach((n) => {
+      const t = targetPositions.get(n.id());
+      if (!t) return;
+      n.animate({ position: t }, { duration: ANIM_MS, easing: "ease-out-cubic" });
+    });
+
+    // fitAllInView ignores in-flight animations, so wait until they settle.
+    window.setTimeout(() => {
+      fitAllInView(cy, 80);
+      cy.nodes().forEach((n) => {
+        const p = n.position();
+        savePosition(n.id(), p.x, p.y);
+      });
+    }, ANIM_MS + 50);
+  });
+  layout.run();
+}
+
 function applyInitialLayout(
   cy: Core,
   graph: GraphPayload,
@@ -1953,14 +2010,6 @@ function GraphView({
     const cy = cyRef.current;
     if (!cy || cy.nodes().length === 0) return;
 
-    // Capture leaf start positions for the manual animation.
-    const startPositions = new Map<string, { x: number; y: number }>();
-    cy.nodes().forEach((n) => {
-      if (n.data("type") === "organization") return;
-      const p = n.position();
-      startPositions.set(n.id(), { x: p.x, y: p.y });
-    });
-
     // Snapshot every org's canonical anchor.
     const orgCenters = new Map<string, { x: number; y: number }>();
     cy.nodes().forEach((n) => {
@@ -1977,87 +2026,31 @@ function GraphView({
       }
     });
 
-    // animate:false -> fcose computes positions synchronously, so
-    // layoutstop fires with the new positions in place but no
-    // intermediate motion has been rendered.
-    // fit:false -> we'll handle the camera ourselves once the manual
-    // animation completes (otherwise the camera snaps to the new bbox
-    // before the leaves visually arrive there).
-    const options: FcoseLayoutOptions = {
-      ...buildRelayoutOptions(),
-      animate: false,
-      fit: false,
-    };
-    const layout = cy.layout(options);
-
-    layout.one(
-      "layoutstop",
-      () => {
-        clusterByTypeWithinOrg(cy);
-        // Anchor restore: shift each org's children so the cluster
-        // centre lands back on the saved anchor.
-        cy.nodes().forEach((n) => {
-          if (n.data("type") !== "organization") return;
-          const saved = orgCenters.get(n.id());
-          if (!saved) return;
-          const bb = n.boundingBox({ includeLabels: false });
-          const cx = (bb.x1 + bb.x2) / 2;
-          const cy0 = (bb.y1 + bb.y2) / 2;
-          const dx = saved.x - cx;
-          const dy = saved.y - cy0;
-          if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
-          const children = n.children();
-          if (children.length > 0) {
-            children.forEach((c) => {
-              c.shift({ x: dx, y: dy });
-            });
-          } else {
-            n.shift({ x: dx, y: dy });
-          }
-        });
-        expandOrgsToCircleSquares(cy);
-
-        // Capture the final per-leaf target positions.
-        const targetPositions = new Map<string, { x: number; y: number }>();
-        cy.nodes().forEach((n) => {
-          if (n.data("type") === "organization") return;
-          const p = n.position();
-          targetPositions.set(n.id(), { x: p.x, y: p.y });
-        });
-
-        // Snap leaves back to their start positions inside a batch
-        // so cytoscape doesn't render the rewind; the animate calls
-        // below will then play start -> target as one motion.
-        cy.batch(() => {
-          cy.nodes().forEach((n) => {
-            const s = startPositions.get(n.id());
-            if (s) n.position(s);
+    relayoutWithTween(cy, buildRelayoutOptions(), queuePositionSave, () => {
+      clusterByTypeWithinOrg(cy);
+      // Anchor restore: shift each org's children so the cluster
+      // centre lands back on the saved anchor.
+      cy.nodes().forEach((n) => {
+        if (n.data("type") !== "organization") return;
+        const saved = orgCenters.get(n.id());
+        if (!saved) return;
+        const bb = n.boundingBox({ includeLabels: false });
+        const cx = (bb.x1 + bb.x2) / 2;
+        const cy0 = (bb.y1 + bb.y2) / 2;
+        const dx = saved.x - cx;
+        const dy = saved.y - cy0;
+        if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
+        const children = n.children();
+        if (children.length > 0) {
+          children.forEach((c) => {
+            c.shift({ x: dx, y: dy });
           });
-        });
-
-        const ANIM_MS = 700;
-        cy.nodes().forEach((n) => {
-          const t = targetPositions.get(n.id());
-          if (!t) return;
-          n.animate(
-            { position: t },
-            { duration: ANIM_MS, easing: "ease-out-cubic" },
-          );
-        });
-
-        // After the leaves finish animating, fit the camera and
-        // persist the new positions. fitAllInView ignores in-flight
-        // animations so we wait until they've settled.
-        window.setTimeout(() => {
-          fitAllInView(cy, 80);
-          cy.nodes().forEach((n) => {
-            const p = n.position();
-            queuePositionSave(n.id(), p.x, p.y);
-          });
-        }, ANIM_MS + 50);
-      },
-    );
-    layout.run();
+        } else {
+          n.shift({ x: dx, y: dy });
+        }
+      });
+      expandOrgsToCircleSquares(cy);
+    });
   }, [buildRelayoutOptions, queuePositionSave]);
 
   // "Přegenerovat layout": full re-pack including the top-level org
@@ -2073,76 +2066,26 @@ function GraphView({
     const cy = cyRef.current;
     if (!cy || cy.nodes().length === 0) return;
 
-    const startPositions = new Map<string, { x: number; y: number }>();
-    cy.nodes().forEach((n) => {
-      if (n.data("type") === "organization") return;
-      const p = n.position();
-      startPositions.set(n.id(), { x: p.x, y: p.y });
-    });
-
-    const options: FcoseLayoutOptions = {
-      ...buildRelayoutOptions(),
-      animate: false,
-      fit: false,
-    };
-    const layout = cy.layout(options);
-
-    layout.one(
-      "layoutstop",
-      () => {
-        clusterByTypeWithinOrg(cy);
-        expandOrgsToCircleSquares(cy);
-        separateOverlappingOrgs(cy);
-        // Re-seat anchors so org labels follow the new centroids.
-        cy.nodes().forEach((n) => {
-          if (n.data("type") !== "organization") return;
-          const children = n.children();
-          if (children.length === 0) {
-            const p = n.position();
-            orgAnchorsRef.current.set(n.id(), { x: p.x, y: p.y });
-            return;
-          }
-          const bb = children.boundingBox({});
-          orgAnchorsRef.current.set(n.id(), {
-            x: (bb.x1 + bb.x2) / 2,
-            y: (bb.y1 + bb.y2) / 2,
-          });
-        });
-
-        const targetPositions = new Map<string, { x: number; y: number }>();
-        cy.nodes().forEach((n) => {
-          if (n.data("type") === "organization") return;
+    relayoutWithTween(cy, buildRelayoutOptions(), queuePositionSave, () => {
+      clusterByTypeWithinOrg(cy);
+      expandOrgsToCircleSquares(cy);
+      separateOverlappingOrgs(cy);
+      // Re-seat anchors so org labels follow the new centroids.
+      cy.nodes().forEach((n) => {
+        if (n.data("type") !== "organization") return;
+        const children = n.children();
+        if (children.length === 0) {
           const p = n.position();
-          targetPositions.set(n.id(), { x: p.x, y: p.y });
+          orgAnchorsRef.current.set(n.id(), { x: p.x, y: p.y });
+          return;
+        }
+        const bb = children.boundingBox({});
+        orgAnchorsRef.current.set(n.id(), {
+          x: (bb.x1 + bb.x2) / 2,
+          y: (bb.y1 + bb.y2) / 2,
         });
-
-        cy.batch(() => {
-          cy.nodes().forEach((n) => {
-            const s = startPositions.get(n.id());
-            if (s) n.position(s);
-          });
-        });
-
-        const ANIM_MS = 700;
-        cy.nodes().forEach((n) => {
-          const t = targetPositions.get(n.id());
-          if (!t) return;
-          n.animate(
-            { position: t },
-            { duration: ANIM_MS, easing: "ease-out-cubic" },
-          );
-        });
-
-        window.setTimeout(() => {
-          fitAllInView(cy, 80);
-          cy.nodes().forEach((n) => {
-            const p = n.position();
-            queuePositionSave(n.id(), p.x, p.y);
-          });
-        }, ANIM_MS + 50);
-      },
-    );
-    layout.run();
+      });
+    });
   }, [buildRelayoutOptions, queuePositionSave]);
 
   // Heavy SVG <defs> for nebula gradients. Memoised on org list +
