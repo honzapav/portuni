@@ -200,7 +200,7 @@ function upstreamUrl(centralUrl: string, homeNodeId: string | null): URL {
 // the historical `capabilities: {}`, so central knows it can send the
 // agent-mode session an elicitation request at all.
 function extractDownstreamCapabilities(body: unknown): ClientCapabilities | undefined {
-  const msg = Array.isArray(body) ? body[0] : body;
+  const msg: unknown = Array.isArray(body) ? body[0] : body;
   if (
     msg !== null &&
     typeof msg === "object" &&
@@ -493,7 +493,7 @@ function buildAgentServer(
 
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const name = request.params.name;
-    const args = (request.params.arguments ?? {}) as Record<string, unknown>;
+    const args = request.params.arguments ?? {};
     if (DEVICE_LOCAL_TOOLS.has(name)) {
       // DEVICE_LOCAL_TOOLS never reach apps/server/mcp/tools/*.ts (they dispatch
       // straight to CentralClient/REST from here), so the domain-layer write

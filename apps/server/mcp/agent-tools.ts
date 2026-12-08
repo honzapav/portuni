@@ -452,7 +452,8 @@ export async function enrichGetContextResult<T extends ToolTextResult>(
     nodes = payload;
   } else if (payload && typeof payload === "object") {
     const obj = payload as { root?: unknown; connected?: unknown };
-    nodes = [obj.root, ...(Array.isArray(obj.connected) ? obj.connected : [])];
+    const connected: unknown[] = Array.isArray(obj.connected) ? obj.connected : [];
+    nodes = [obj.root, ...connected];
   } else {
     return result;
   }

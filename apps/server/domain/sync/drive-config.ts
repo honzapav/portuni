@@ -71,7 +71,7 @@ export function parseServiceAccountJson(raw: string): ServiceAccountKey {
   catch (e) { throw new Error(`Invalid service account JSON: ${(e as Error).message}`); }
   if (obj.type !== "service_account") throw new Error("Service account JSON: type must be 'service_account'");
   for (const f of SA_REQUIRED) {
-    if (typeof obj[f] !== "string" || (obj[f] as string).length === 0) {
+    if (typeof obj[f] !== "string" || obj[f].length === 0) {
       throw new Error(`Service account JSON: missing required field '${f}'`);
     }
   }

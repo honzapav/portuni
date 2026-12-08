@@ -24,7 +24,7 @@ const PERSONAL_DESCRIPTION =
 // record (new_local) -- and takes no remote_name.
 export function registerSyncStatusTools(server: McpServer, ctx: SessionCtx): void {
   const personal = isLocalWorkspace();
-  const classValues = personal ? LOCAL_STATUS_CLASS_VALUES : STATUS_CLASS_VALUES;
+  const classSchema = personal ? z.enum(LOCAL_STATUS_CLASS_VALUES) : z.enum(STATUS_CLASS_VALUES);
   server.tool(
     "portuni_status",
     personal ? PERSONAL_DESCRIPTION : TEAM_DESCRIPTION,
@@ -40,7 +40,7 @@ export function registerSyncStatusTools(server: McpServer, ctx: SessionCtx): voi
             : "Default true -- scan filesystem + remotes for untracked files.",
         ),
       classes: z
-        .array(z.enum(classValues as unknown as typeof STATUS_CLASS_VALUES))
+        .array(classSchema)
         .optional()
         .describe("Only return entries for these classes (counts are still reported for every class)."),
       path_prefix: z

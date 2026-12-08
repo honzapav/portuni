@@ -29,8 +29,15 @@ import { listPidFiles, readPidFile, removePidFileAt, type PidFileEntry } from ".
 
 const DEFAULT_SIGTERM_GRACE_MS = 5_000;
 
+// The one execFile form the sweep calls: args and a string callback.
+type ExecFile = (
+  file: string,
+  args: readonly string[],
+  callback: (error: Error | null, stdout: string, stderr: string) => void,
+) => unknown;
+
 export interface RunSweepDeps {
-  execFile?: typeof nodeExecFile;
+  execFile?: ExecFile;
   isAlive?: (pid: number) => boolean;
   sigtermGraceMs?: number;
   sleep?: (ms: number) => Promise<void>;
@@ -88,7 +95,7 @@ export interface ProcessIdentity {
   startedAt: Date | null;
 }
 
-export function readProcessIdentity(pid: number, execFile: typeof nodeExecFile): Promise<ProcessIdentity | null> {
+export function readProcessIdentity(pid: number, execFile: ExecFile): Promise<ProcessIdentity | null> {
   return new Promise((resolve) => {
     execFile("ps", ["-o", "lstart=", "-o", "command=", "-p", String(pid)], (err, stdout) => {
       if (err || typeof stdout !== "string" || stdout.trim() === "") {

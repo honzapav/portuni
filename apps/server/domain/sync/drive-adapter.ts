@@ -4,6 +4,7 @@ import { getDriveAccessToken, __setTokenFetchForTests } from "./drive-sa-auth.js
 import { detectNativeFormat, EXPORT_MIME } from "./native-format.js";
 import { SEARCH_SNIPPET_MAX_CHARS } from "./types.js";
 import { createFolderPathCache, type FolderPathStore } from "./drive-folder-cache.js";
+import { mapWithConcurrency } from "./concurrency.js";
 
 const DRIVE_API = "https://www.googleapis.com/drive/v3";
 const DRIVE_UPLOAD = "https://www.googleapis.com/upload/drive/v3";
@@ -66,36 +67,22 @@ async function* rechunk(source: AsyncIterable<Uint8Array> | Iterable<Uint8Array>
   if (held > 0) yield parts.length === 1 ? parts[0] : Buffer.concat(parts, held);
 }
 
+// fetch's BodyInit takes only ArrayBuffer-backed views. Node's own buffers
+// always are; a view over a SharedArrayBuffer is copied out first.
+function fetchableBytes(buf: Buffer): Buffer<ArrayBuffer> {
+  return isArrayBufferBacked(buf) ? buf : Buffer.from(buf);
+}
+
+function isArrayBufferBacked(buf: Buffer): buf is Buffer<ArrayBuffer> {
+  return buf.buffer instanceof ArrayBuffer;
+}
+
 // `Range: bytes=0-N` of a 308 answer -> the number of bytes the session
 // holds. No header means nothing has been received yet.
 function receivedFromRange(header: string | null): number {
   if (!header) return 0;
   const m = /bytes=0-(\d+)/.exec(header);
   return m ? Number(m[1]) + 1 : 0;
-}
-
-// Bounded-concurrency map: workers pull from a shared index, results land in
-// the same positions as the inputs. Mirrors engine.ts's mapWithConcurrency
-// (statusScan) -- small enough, and specific enough to this module's fetch
-// shape, that sharing one generic helper across the two isn't worth the
-// coupling.
-async function mapWithConcurrency<T, R>(
-  items: T[],
-  limit: number,
-  fn: (item: T) => Promise<R>,
-): Promise<R[]> {
-  const results: R[] = new Array(items.length);
-  let next = 0;
-  const worker = async (): Promise<void> => {
-    while (true) {
-      const idx = next++;
-      if (idx >= items.length) return;
-      results[idx] = await fn(items[idx]);
-    }
-  };
-  const workers = Array.from({ length: Math.min(Math.max(1, limit), items.length) }, () => worker());
-  await Promise.all(workers);
-  return results;
 }
 
 let driveFetch: typeof fetch = globalThis.fetch.bind(globalThis);
@@ -477,7 +464,7 @@ export function createDriveAdapter(
     const res = await driveFetch(url, {
       method,
       headers: { ...await authHeaders(), "Content-Type": `multipart/related; boundary=${boundary}` },
-      body: body as unknown as BodyInit,
+      body,
     });
     if (!res.ok) throw new Error(`Drive upload: ${res.status} ${await res.text()}`);
     const file = (await res.json()) as DriveFile;
@@ -588,7 +575,7 @@ export function createDriveAdapter(
           res = await driveFetch(sessionUri!, {
             method: "PUT",
             headers: { ...await authHeaders(), "Content-Range": `bytes ${from}-${end - 1}/${size}` },
-            body: chunk.subarray(from - start) as unknown as BodyInit,
+            body: fetchableBytes(chunk.subarray(from - start)),
             signal: AbortSignal.timeout(UPLOAD_REQUEST_TIMEOUT_MS),
           });
         } catch (e) {

@@ -81,7 +81,7 @@ export async function handleUpdateTool(
       db,
       identity.userId,
       toolId,
-      body as Parameters<typeof updateTool>[3],
+      body,
     );
     respondJson(res, 200, row);
   } catch (err) {

@@ -3,6 +3,7 @@ import { getDb } from "../../infra/db.js";
 import { NodeRow } from "../../shared/types.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { buildContextPayload } from "./context.js";
+import { formatNodeRefs } from "./node-refs.js";
 import { getLocalMirror } from "../../domain/sync/local-db.js";
 import { deriveLocalPath, buildNodeRoot } from "../../domain/sync/remote-path.js";
 import { guardNodeRead, scopeExpansionError } from "../scope.js";
@@ -82,9 +83,7 @@ export function registerGetNodeTool(server: McpServer, ctx: SessionCtx): void {
           };
         }
         if (inScopeRows.length > 1) {
-          const matches = inScopeRows
-            .map((r) => `${r.type}:${r.name} (${r.id})`)
-            .join("; ");
+          const matches = formatNodeRefs(inScopeRows);
           return {
             content: [
               {
@@ -132,7 +131,7 @@ export function registerGetNodeTool(server: McpServer, ctx: SessionCtx): void {
         0,
         ctx.identity.userId,
         ctx.identity,
-        result.rows[0] as unknown as Record<string, unknown>,
+        result.rows[0],
       );
 
       // 3. Fetch local mirror from per-device sync.db (the context payload
@@ -205,12 +204,13 @@ export function registerGetNodeTool(server: McpServer, ctx: SessionCtx): void {
       //    data_sources, tools, goal, lifecycle_state) come from root;
       //    everything else retains the previous shape so existing consumers
       //    are unaffected.
+      const meta: unknown = row.meta ? JSON.parse(row.meta) : null;
       const node = {
         id: row.id,
         type: row.type,
         name: row.name,
         description: row.description,
-        meta: row.meta ? JSON.parse(row.meta) : null,
+        meta,
         status: row.status,
         visibility: row.visibility,
         goal: root.goal,

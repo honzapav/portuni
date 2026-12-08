@@ -9,7 +9,7 @@
 // an async iterable this module feeds via a small push queue, never a plain
 // string, even for a brief-only fresh run.
 
-import { execFile as nodeExecFile } from "node:child_process";
+import { execFile as nodeExecFile, type ExecFileOptions } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { spawn as nodeSpawn } from "node:child_process";
 import { access, readFile, stat } from "node:fs/promises";
@@ -93,7 +93,13 @@ const DEFAULT_CLOSE_TIMEOUT_MS = 10_000;
 const DEFAULT_CLOSE_GRACE_MS = 2_000;
 const DEFAULT_CLOSE_TERM_MS = 5_000;
 
-type ExecFile = typeof nodeExecFile;
+// The one execFile form the adapter calls: options and a string callback.
+type ExecFile = (
+  file: string,
+  args: readonly string[],
+  options: ExecFileOptions,
+  callback: (error: Error | null, stdout: string, stderr: string) => void,
+) => unknown;
 type SdkQuery = typeof sdkQuery;
 
 export interface CreateClaudeAdapterDeps {
@@ -143,7 +149,7 @@ const DEFAULT_MODELS_PROBE_TIMEOUT_MS = 20_000;
 async function readSettingsFile(path: string): Promise<ClaudeUserSettings | null> {
   try {
     const parsed: unknown = JSON.parse(await readFile(path, "utf8"));
-    return parsed && typeof parsed === "object" ? (parsed as ClaudeUserSettings) : null;
+    return parsed && typeof parsed === "object" ? parsed : null;
   } catch {
     return null;
   }
@@ -158,7 +164,7 @@ async function readManagedSettingsTier(): Promise<{ settings: ClaudeUserSettings
   try {
     const resolved = await resolveSettings({ settingSources: [], cwd: process.env.HOME ?? process.cwd() });
     if (!resolved.sources.some((s) => s.source === "managed")) return null;
-    return { settings: resolved.effective as ClaudeUserSettings };
+    return { settings: resolved.effective };
   } catch {
     return null;
   }
@@ -264,14 +270,14 @@ function createPushQueue<T>(): PushQueue<T> {
       if (waiter) {
         const resolve = waiter;
         waiter = null;
-        resolve({ value: undefined as unknown as T, done: true });
+        resolve({ value: undefined, done: true });
       }
     },
     [Symbol.asyncIterator](): AsyncIterator<T> {
       return {
         next(): Promise<IteratorResult<T>> {
           if (buffer.length > 0) return Promise.resolve({ value: buffer.shift() as T, done: false });
-          if (ended) return Promise.resolve({ value: undefined as unknown as T, done: true });
+          if (ended) return Promise.resolve({ value: undefined, done: true });
           return new Promise((resolve) => {
             waiter = resolve;
           });
@@ -811,7 +817,7 @@ async function translateSubagentAssistantMessage(
   cwd: string,
   sink: EventSink,
 ): Promise<void> {
-  const blocks = (msg.message as { content?: unknown }).content;
+  const blocks = msg.message.content;
   if (!Array.isArray(blocks)) return;
   for (const block of blocks) {
     if (block.type === "tool_use") await startToolCall(block, parentToolUseId, state, cwd, sink);
@@ -871,9 +877,9 @@ async function translateAssistantMessage(
   sink: EventSink,
   now: () => number,
 ): Promise<void> {
-  const message = msg.message as { model?: unknown; usage?: unknown; content?: unknown };
+  const message = msg.message as { model?: unknown; usage?: unknown };
   if (typeof message.model === "string") state.model = message.model;
-  const blocks = message.content;
+  const blocks = msg.message.content;
   if (!Array.isArray(blocks)) return;
   for (const block of blocks) {
     if (block.type === "text" && typeof block.text === "string") {
@@ -922,10 +928,10 @@ function translateUserMessage(
   const content = msg.message.content;
   if (!Array.isArray(content)) return;
   for (const block of content) {
-    if (!block || typeof block !== "object" || (block as unknown as Record<string, unknown>).type !== "tool_result") {
+    if (!block || typeof block !== "object" || block.type !== "tool_result") {
       continue;
     }
-    const result = block as { tool_use_id: string; is_error?: boolean; content?: unknown };
+    const result = block;
     const pending = state.pendingToolCalls.get(result.tool_use_id);
     if (!pending) continue;
     state.pendingToolCalls.delete(result.tool_use_id);
@@ -1465,7 +1471,7 @@ export function createClaudeAdapter(deps: CreateClaudeAdapterDeps = {}): RunnerA
         detached: process.platform !== "win32",
       });
       state.capturedPid = child.pid ?? null;
-      return child as unknown as SpawnedProcess;
+      return child;
     }
 
     const executable = await resolveExecutable();
@@ -1574,14 +1580,14 @@ export function createClaudeAdapter(deps: CreateClaudeAdapterDeps = {}): RunnerA
         return;
       }
       if (msg.type === "result") {
-        await keepOfferedEffort(msg as { subtype: string; modelUsage?: Record<string, unknown> });
+        await keepOfferedEffort(msg);
         state.latestUsage = { usage: msg.usage, total_cost_usd: msg.total_cost_usd };
         // The window comes with the result's per-model usage; the ring
         // shows a bare count until the first one (spec, known gaps).
         const modelUsage = (msg as { modelUsage?: Record<string, { contextWindow?: unknown }> }).modelUsage ?? {};
         const entry = state.model ? modelUsage[state.model] : Object.values(modelUsage)[0];
         if (entry && typeof entry.contextWindow === "number") state.contextMaxTokens = entry.contextWindow;
-        const atTurnEnd = contextUsageAtTurnEnd(run.runId, state, msg.usage as unknown as Record<string, unknown> | undefined);
+        const atTurnEnd = contextUsageAtTurnEnd(run.runId, state, msg.usage);
         if (atTurnEnd) sink(atTurnEnd);
         // #411: a provider limit/error ends the run. The provider's own text
         // goes into the transcript once, then the prompt stream is ended so
@@ -1596,7 +1602,7 @@ export function createClaudeAdapter(deps: CreateClaudeAdapterDeps = {}): RunnerA
         // #490: which of our sends this turn answered -- taken here, before
         // the failure branch, so a result that ends the run leaves no
         // message counted as still unanswered either.
-        const consumed = consumeSendUuids(state.pendingSends, msg as Record<string, unknown>);
+        const consumed = consumeSendUuids(state.pendingSends, msg);
         const failure = interrupted ? null : providerResultFailure(msg);
         if (failure !== null && state.providerEndReason === null) {
           state.providerEndReason = failure.reason;

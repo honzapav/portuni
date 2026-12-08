@@ -104,7 +104,7 @@ export function resolveMirrorAbs(mirrorRoot: string, relPath: string): string {
 }
 
 export async function readFileContent(
-  _db: DbClient,
+  _db: DbClient | null,
   a: { userId: string; nodeId: string; relPath: string },
 ): Promise<{
   content: string;
@@ -144,7 +144,7 @@ export async function readFileVersion(a: { userId: string; nodeId: string; relPa
 }
 
 export async function writeFileContent(
-  _db: DbClient,
+  _db: DbClient | null,
   a: {
     userId: string;
     nodeId: string;
