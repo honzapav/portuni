@@ -969,7 +969,7 @@ function applyInitialLayout(
       name: "preset",
       fit: true,
       padding: 80,
-    } as cytoscape.LayoutOptions);
+    });
     layout.run();
     // Persisted positions are authoritative on reload. Resize the
     // compound parent's bbox to circumscribe its children (style-only,

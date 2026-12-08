@@ -701,7 +701,7 @@ export function createSessionsClient(options: CreateSessionsClientOptions = {}):
   function send<T>(frame: Omit<ClientFrame, "id">): Promise<T> {
     const id = randomFrameId();
     const full = { ...frame, id } as ClientFrame;
-    const sessionId = (frame.payload as { session_id: string }).session_id;
+    const sessionId = frame.payload.session_id;
     return new Promise<T>((resolve, reject) => {
       const onWireSettlesByReply = isOpen && SETTLED_BY_REPLY_ON_WIRE.has(frame.type);
       const pending: PendingRequest = {

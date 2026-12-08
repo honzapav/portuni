@@ -161,7 +161,7 @@ export default function HtmlPreview({
         }
         sandbox="allow-scripts"
         {...(useProtocol
-          ? { src: protocolUrl(localPath as string, version) }
+          ? { src: protocolUrl(localPath, version) }
           : { srcDoc: srcDoc ?? "" })}
         className="min-h-0 flex-1 border-0 bg-white"
       />

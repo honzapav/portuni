@@ -138,7 +138,7 @@ export function parseApiError(status: number, bodyText: string, label: string): 
 // `code` field on another error type (HandoffRefusedError...).
 export function errorCode(err: unknown): string | null {
   if (err && typeof err === "object" && "code" in err) {
-    const code = (err as { code: unknown }).code;
+    const code = err.code;
     return typeof code === "string" ? code : null;
   }
   return null;

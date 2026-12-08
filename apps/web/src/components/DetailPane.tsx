@@ -3554,7 +3554,7 @@ function IdCopy({ id }: { id: string }) {
 function MetaSection({ meta }: { meta: unknown }) {
   const { t } = useTranslation("node");
   const [open, setOpen] = useState(false);
-  if (!meta || typeof meta !== "object" || Object.keys(meta as object).length === 0) {
+  if (!meta || typeof meta !== "object" || Object.keys(meta).length === 0) {
     return null;
   }
   return (
