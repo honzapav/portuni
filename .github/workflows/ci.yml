@@ -46,6 +46,9 @@ jobs:
       - run: npm ci --prefix apps/web
       - run: npm ci --prefix sites/docs
       - run: npm ci --prefix sites/marketing
+      # astro:content types live in the generated, gitignored .astro/.
+      - run: npx astro sync
+        working-directory: sites/docs
       - run: npm run test:lint-rules
       - run: npm run lint:types
 
