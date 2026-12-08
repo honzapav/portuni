@@ -11,6 +11,10 @@ npm run qa
 # container's concurrency cap) is CI's job on every PR; a schema or query
 # change still runs it here by hand before the PR claims both drivers.
 
+echo "== type-aware lint (oxlint) and its vendored rules"
+npm run test:lint-rules
+npm run lint:types
+
 echo "== i18n: catalog types, status, unused keys, extract, lint, no text outside the catalog"
 npm run i18n:check
 
