@@ -19,6 +19,7 @@ import { startHttpServer, type HttpServerHandle } from "../apps/server/http/serv
 import { resetGateCachesForTesting } from "../apps/server/http/middleware.js";
 import { setSessionRuntimeForTesting } from "../apps/server/boot/session-runtime.js";
 import { NoLiveRunError, type SessionRuntime } from "../apps/server/domain/runner/session-runtime.js";
+import { unusedSessionRuntime } from "./helpers/fake-session-runtime.js";
 import type { CentralClient } from "../apps/server/domain/sync/central/client.js";
 import { createSession } from "../apps/server/domain/sessions.js";
 import type { RequestIdentity } from "../apps/server/auth/request-identity.js";
@@ -37,12 +38,13 @@ function plainErrorWithOldText(sessionId: string): Error {
   return new Error(`sendMessage: session ${sessionId} has no live run`);
 }
 
-const fakeRuntime = {
+const fakeRuntime: SessionRuntime = {
+  ...unusedSessionRuntime(),
   async sendMessage(): Promise<void> {
     throw nextError();
   },
   subscribe: () => () => undefined,
-} as unknown as SessionRuntime;
+};
 
 const identity: RequestIdentity = {
   userId: "U1",

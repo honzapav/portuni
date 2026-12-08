@@ -25,6 +25,10 @@ describe("createRunnerResources", () => {
   it("fetches models once per runner and instance, and once more after the first defaults answer", async () => {
     const modelCalls: string[] = [];
     const defaultsCalls: string[] = [];
+    const answer: RunnerDefaultsInfo = {
+      model: { value: "m1", source: "account", detail: null },
+      effort: { value: null, source: "model", detail: null },
+    };
     const { runnerModels, runnerDefaults } = createRunnerResources({
       fetchRunnerModels: (runner, instanceId) => {
         modelCalls.push(`${runner}|${instanceId ?? ""}`);
@@ -32,7 +36,7 @@ describe("createRunnerResources", () => {
       },
       fetchRunnerDefaults: (runner, instanceId, model) => {
         defaultsCalls.push(`${runner}|${instanceId ?? ""}|${model ?? ""}`);
-        return Promise.resolve({ model: "m1" } as unknown as RunnerDefaultsInfo);
+        return Promise.resolve(answer);
       },
     });
     const key = runnerModelsKey("claude", null);
@@ -40,7 +44,7 @@ describe("createRunnerResources", () => {
     await runnerModels.get(key);
     assert.deepEqual(modelCalls, ["claude|"]);
     const d = await runnerDefaults.get(runnerDefaultsKey("claude", null, null));
-    assert.deepEqual(d, { defaults: { model: "m1" } });
+    assert.deepEqual(d, { defaults: answer });
     assert.equal(runnerModels.peek(key), null, "the defaults answer forgets the models it may have changed");
     await runnerModels.get(key);
     assert.deepEqual(modelCalls, ["claude|", "claude|"]);

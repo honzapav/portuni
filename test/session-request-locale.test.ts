@@ -21,10 +21,12 @@ import { startHttpServer, type HttpServerHandle } from "../apps/server/http/serv
 import { resetGateCachesForTesting } from "../apps/server/http/middleware.js";
 import { setSessionRuntimeForTesting } from "../apps/server/boot/session-runtime.js";
 import type { SessionRuntime } from "../apps/server/domain/runner/session-runtime.js";
+import { unusedSessionRuntime } from "./helpers/fake-session-runtime.js";
 import type { CentralClient } from "../apps/server/domain/sync/central/client.js";
 import { createSession } from "../apps/server/domain/sessions.js";
 import type { RequestIdentity } from "../apps/server/auth/request-identity.js";
 import type { SessionRow } from "../apps/server/shared/types.js";
+import type { SessionRunRow } from "../apps/server/shared/api-types.js";
 
 interface Call {
   method: string;
@@ -34,8 +36,25 @@ interface Call {
 let calls: Call[] = [];
 let row: SessionRow = { id: "S1" } as SessionRow;
 
+function continuedRun(sessionId: string): SessionRunRow {
+  return {
+    id: "R1",
+    session_id: sessionId,
+    runner: "claude",
+    instance_id: null,
+    host_id: null,
+    agent_session_id: null,
+    resumed_from_run_id: null,
+    started_at: "2026-01-01T00:00:00.000Z",
+    ended_at: null,
+    end_reason: null,
+    usage: null,
+  };
+}
+
 // Records every runtime call and answers with the one row the test set up.
-const spyRuntime = {
+const spyRuntime: SessionRuntime = {
+  ...unusedSessionRuntime(),
   async createDraft(...args: unknown[]) {
     calls.push({ method: "createDraft", args });
     return row;
@@ -45,7 +64,7 @@ const spyRuntime = {
   },
   async continueSession(...args: unknown[]) {
     calls.push({ method: "continueSession", args });
-    return { session: row, run: null };
+    return { session: row, run: continuedRun(row.id) };
   },
   async handoff(...args: unknown[]) {
     calls.push({ method: "handoff", args });
@@ -55,7 +74,7 @@ const spyRuntime = {
     return row;
   },
   subscribe: () => () => undefined,
-} as unknown as SessionRuntime;
+};
 
 function lastCall(method: string): Call {
   const call = calls.filter((c) => c.method === method).at(-1);

@@ -18,7 +18,15 @@ import {
 } from "../apps/web/src/lib/resume-info-cache.js";
 import type { SessionResumeInfo } from "../apps/web/src/types.js";
 
-const info = (id: string) => ({ session_id: id, conversation_resumable: true }) as unknown as SessionResumeInfo;
+const info = (id: string): SessionResumeInfo => ({
+  session_id: id,
+  handoff_path: null,
+  handoff_changed: false,
+  handoff_checkable: true,
+  conversation_resumable: true,
+  generated_by: null,
+  reason: null,
+});
 
 describe("resume-info cache", () => {
   beforeEach(() => resetResumeInfoCacheForTesting());

@@ -29,6 +29,7 @@ import {
   SessionNotFoundError,
   type SessionRuntime,
 } from "../apps/server/domain/runner/session-runtime.js";
+import { unusedSessionRuntime } from "./helpers/fake-session-runtime.js";
 import { CentralHttpError, type CentralClient } from "../apps/server/domain/sync/central/client.js";
 import { isErrorCode } from "../apps/server/shared/error-codes.js";
 import type { RequestIdentity } from "../apps/server/auth/request-identity.js";
@@ -70,12 +71,13 @@ function runElsewhere(): SessionHandoffError {
   );
 }
 
-const fakeRuntime = {
+const fakeRuntime: SessionRuntime = {
+  ...unusedSessionRuntime(),
   async handoff(): Promise<never> {
     throw runElsewhere();
   },
   subscribe: () => () => undefined,
-} as unknown as SessionRuntime;
+};
 
 describe("session refusals carry code and params (#531)", () => {
   before(() => {
@@ -134,12 +136,13 @@ describe("session refusals carry code and params (#531)", () => {
   });
 
   it("sync agent router: POST /sessions/:id/messages with no runner is 400 NO_RUNNER_AVAILABLE", async () => {
-    const noRunnerRuntime = {
+    const noRunnerRuntime: SessionRuntime = {
+      ...unusedSessionRuntime(),
       async sendMessage(): Promise<never> {
         throw new NoRunnerAvailableError("no runner is installed and logged in on this device");
       },
       subscribe: () => () => undefined,
-    } as unknown as SessionRuntime;
+    };
     const route = createAgentRouter({} as CentralClient, { sessionRuntime: noRunnerRuntime });
     const path = "/sessions/S1/messages";
     const { req, res, captured } = mockReqRes("POST", path, { text: "hi" });
