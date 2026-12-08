@@ -59,7 +59,8 @@ import { claudeProjectSlug } from "../apps/server/domain/session-handoff.js";
 import { TeardownAdapter } from "./helpers/teardown-adapter.js";
 import { GatedAdapter } from "./helpers/gated-adapter.js";
 import { createClaudeAdapter, type CreateClaudeAdapterDeps } from "../apps/server/domain/runner/adapters/claude.js";
-import type { Options, Query, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import { queryFrom } from "./helpers/sdk-fakes.js";
 import type { SessionContentStore } from "../apps/server/domain/runner/store-content.js";
 
 const NODE_ID = "N1";
@@ -1672,12 +1673,12 @@ describe("agent-router: sessions/tasks", () => {
         await held;
         yield* [];
       }
-      const iterator = gen() as unknown as Query;
-      (iterator as unknown as { interrupt: () => Promise<undefined> }).interrupt = async () => {
-        for (const controller of aborts.splice(0)) controller.abort();
-        return undefined;
-      };
-      return iterator;
+      return queryFrom(gen(), {
+        interrupt: async () => {
+          for (const controller of aborts.splice(0)) controller.abort();
+          return undefined;
+        },
+      });
     }) as CreateClaudeAdapterDeps["query"];
     clearRegistryForTests();
     const claude = createClaudeAdapter({ query, resolveExecutable: async () => null, portuniOrigins: () => [] });

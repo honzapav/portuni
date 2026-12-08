@@ -568,6 +568,8 @@ describe("agent MCP front door", () => {
 describe("agent MCP front door: write gate on DEVICE_LOCAL_TOOLS", () => {
   const HOME = "01HOMENODE00000000000000A";
   const OTHER = "01OTHERNODE0000000000000B";
+  // Each connected client's own HTTP server, closed with it.
+  const serverOf = new WeakMap<Client, Server>();
 
   async function connectAs(reqIdentity: RequestIdentity, homeNodeId: string): Promise<Client> {
     const server = createServer((req, res) => {
@@ -580,12 +582,13 @@ describe("agent MCP front door: write gate on DEVICE_LOCAL_TOOLS", () => {
     await client.connect(
       new StreamableHTTPClientTransport(new URL(`${base}/mcp?home_node_id=${homeNodeId}`)),
     );
-    (client as unknown as { __server: Server }).__server = server;
+    serverOf.set(client, server);
     return client;
   }
 
   async function closeClient(client: Client): Promise<void> {
-    const server = (client as unknown as { __server: Server }).__server;
+    const server = serverOf.get(client);
+    assert.ok(server, "the client was connected with connectAs");
     await client.close().catch(() => undefined);
     await new Promise<void>((r) => server.close(() => r()));
   }
