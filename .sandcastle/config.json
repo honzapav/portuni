@@ -20,6 +20,8 @@
     "npm ci",
     "npm ci --prefix apps/web",
     "npm ci --prefix sites/docs",
+    "npm ci --prefix sites/marketing",
+    "npm --prefix sites/docs run astro -- sync",
     "scripts/desktop-dev-placeholders.sh"
   ],
   "sandboxEnv": {
