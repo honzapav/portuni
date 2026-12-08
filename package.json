@@ -13,6 +13,7 @@
     "lint:fix": "biome check --write",
     "format": "biome format --write",
     "typecheck": "tsc --noEmit",
+    "verify:quick": "git show HEAD:scripts/verify-quick.sh | bash",
     "gen:resources": "node scripts/gen-mcp-resources.mjs",
     "i18n:types": "i18next-cli types",
     "i18n:check": "scripts/i18n-check.sh",
