@@ -11,6 +11,8 @@
     "lint": "biome check",
     "lint:strict": "biome check --error-on-warnings",
     "lint:fix": "biome check --write",
+    "lint:types": "oxlint --type-aware -c .oxlintrc.json",
+    "test:lint-rules": "node --import tsx --test tools/oxlint-anti-slop/rules/*.test.ts",
     "format": "biome format --write",
     "typecheck": "tsc --noEmit",
     "verify:quick": "git show HEAD:scripts/verify-quick.sh | bash",
@@ -45,11 +47,14 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.5.14",
+    "@oxlint/plugins": "1.96.0",
     "@types/node": "^26.6.2",
     "@types/pg": "8.23.1",
     "@types/ws": "^8.18.1",
     "esbuild": "^0.28.2",
     "i18next-cli": "^1.83.0",
+    "oxlint": "1.96.0",
+    "oxlint-tsgolint": "7.0.2009",
     "simple-git-hooks": "^2.14.0",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"
