@@ -6,8 +6,7 @@
 
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { Readable, Writable } from "node:stream";
-import type { IncomingMessage, ServerResponse } from "node:http";
+import { capturingResponse, fakeRequest } from "./helpers/http-fakes.js";
 import { ulid } from "ulid";
 import { openTestDb } from "./helpers/db.js";
 import type { DbClient } from "../apps/server/infra/db.js";
@@ -27,26 +26,8 @@ function identity(scope: RequestIdentity["globalScope"] = "write"): RequestIdent
 
 async function call(path: string): Promise<{ statusCode: number; body: string }> {
   const captured = { statusCode: 0, body: "" };
-  const req = new Readable({
-    read() {
-      this.push(null);
-    },
-  }) as unknown as IncomingMessage;
-  req.method = "GET";
-  req.url = path;
-  req.headers = {};
-  const res = new Writable({
-    write(chunk: Buffer, _enc: string, cb: () => void) {
-      captured.body += chunk.toString();
-      cb();
-    },
-  }) as unknown as ServerResponse;
-  (res as unknown as { writeHead: (code: number) => void }).writeHead = (code) => {
-    captured.statusCode = code;
-  };
-  (res as unknown as { end: (data?: string) => void }).end = (data) => {
-    if (data) captured.body += data;
-  };
+  const req = fakeRequest("GET", path, {});
+  const res = capturingResponse(req, captured);
   await routeApiRequest(req, res, new URL(`http://localhost${path}`), identity());
   return captured;
 }

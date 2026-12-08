@@ -12,7 +12,6 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { Readable, Writable } from "node:stream";
 import { ulid } from "ulid";
 import { openTestDb } from "./helpers/db.js";
 import type { DbClient } from "../apps/server/infra/db.js";
@@ -25,6 +24,7 @@ import { createMcpServer } from "../apps/server/mcp/server.js";
 import { routeApiRequest } from "../apps/server/api/router.js";
 import type { RequestIdentity } from "../apps/server/auth/request-identity.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { capturingResponse, fakeRequest } from "./helpers/http-fakes.js";
 import { useRemoteCapableEnv } from "./helpers/remote-capable-env.js";
 
 useRemoteCapableEnv();
@@ -115,29 +115,14 @@ function makeMockReqRes(
   const captured: MockResponse = { statusCode: 0, body: "" };
 
   const bodyStr = bodyJson !== undefined ? JSON.stringify(bodyJson) : "";
-  const req = new Readable({
-    read() {
-      if (bodyStr) this.push(Buffer.from(bodyStr));
-      this.push(null);
-    },
-  }) as unknown as IncomingMessage;
-  req.method = method;
-  req.url = pathname;
-  req.headers = bodyJson !== undefined ? { "content-type": "application/json" } : {};
+  const req = fakeRequest(
+    method,
+    pathname,
+    bodyJson !== undefined ? { "content-type": "application/json" } : {},
+    bodyStr,
+  );
 
-  const res = new Writable({
-    write(chunk: Buffer, _enc: string, cb: () => void) {
-      captured.body += chunk.toString();
-      cb();
-    },
-  }) as unknown as ServerResponse;
-  (res as unknown as { writeHead: (code: number, hdrs?: Record<string, string>) => void }).writeHead =
-    (code: number) => {
-      captured.statusCode = code;
-    };
-  (res as unknown as { end: (data?: string) => void }).end = (data?: string) => {
-    if (data) captured.body += data;
-  };
+  const res = capturingResponse(req, captured);
 
   return { req, res, captured };
 }

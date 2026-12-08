@@ -7,8 +7,8 @@
 
 import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { Readable, Writable } from "node:stream";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { capturingResponse, fakeRequest } from "./helpers/http-fakes.js";
 import type { AddressInfo } from "node:net";
 import WebSocket from "ws";
 import { authHeaders, useTestBearer } from "./helpers/auth.js";
@@ -81,27 +81,8 @@ interface Captured {
 function mockReqRes(path: string, bodyJson: unknown): { req: IncomingMessage; res: ServerResponse; captured: Captured } {
   const captured: Captured = { statusCode: 0, body: "" };
   const bodyStr = bodyJson === undefined ? "" : JSON.stringify(bodyJson);
-  const req = new Readable({
-    read() {
-      if (bodyStr) this.push(Buffer.from(bodyStr));
-      this.push(null);
-    },
-  }) as unknown as IncomingMessage;
-  req.method = "POST";
-  req.url = path;
-  req.headers = { "content-type": "application/json" };
-  const res = new Writable({
-    write(chunk: Buffer, _enc: string, cb: () => void) {
-      captured.body += chunk.toString();
-      cb();
-    },
-  }) as unknown as ServerResponse;
-  (res as unknown as { writeHead: (code: number) => void }).writeHead = (code: number) => {
-    captured.statusCode = code;
-  };
-  (res as unknown as { end: (data?: string) => void }).end = (data?: string) => {
-    if (data) captured.body += data;
-  };
+  const req = fakeRequest("POST", path, { "content-type": "application/json" }, bodyStr);
+  const res = capturingResponse(req, captured);
   return { req, res, captured };
 }
 

@@ -6,8 +6,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { Readable, Writable } from "node:stream";
-import type { IncomingMessage, ServerResponse } from "node:http";
+import { capturingResponse, fakeRequest } from "./helpers/http-fakes.js";
 import { ulid } from "ulid";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -237,32 +236,8 @@ describe("portuni_update_event and PATCH /events/:id", () => {
     const patch = async (body: unknown) => {
       const captured = { statusCode: 0, body: "" };
       const raw = JSON.stringify(body);
-      const req = new Readable({
-        read() {
-          this.push(Buffer.from(raw));
-          this.push(null);
-        },
-      }) as unknown as IncomingMessage;
-      req.method = "PATCH";
-      req.url = `/events/${eventId}`;
-      req.headers = { "content-type": "application/json" };
-      const res = new Writable({
-        write(chunk: Buffer, _enc: string, cb: () => void) {
-          captured.body += chunk.toString();
-          cb();
-        },
-      }) as unknown as ServerResponse;
-      Object.assign(res, {
-        writeHead: (code: number) => {
-          captured.statusCode = code;
-        },
-        setHeader: () => {
-          // headers are not asserted here
-        },
-        end: (data?: string) => {
-          if (data) captured.body += data;
-        },
-      });
+      const req = fakeRequest("PATCH", `/events/${eventId}`, { "content-type": "application/json" }, raw);
+      const res = capturingResponse(req, captured);
       await routeApiRequest(req, res, new URL(`http://localhost/events/${eventId}`), admin);
       return captured;
     };

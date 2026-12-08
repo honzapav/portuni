@@ -20,8 +20,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { Readable, Writable } from "node:stream";
-import type { IncomingMessage, ServerResponse } from "node:http";
+import { capturingResponse, fakeRequest } from "./helpers/http-fakes.js";
 import { ulid } from "ulid";
 import { openTestDb } from "./helpers/db.js";
 import type { DbClient as Client } from "../apps/server/infra/db.js";
@@ -258,23 +257,17 @@ describe("POST /auth/handoff + /auth/handoff/exchange", () => {
 
   it("exchange needs no bearer but does need a loopback peer", async () => {
     const { code } = mintHandoff({ token: insiderToken, nodeId: openNodeId, userId: INSIDER });
-    const captured = { status: 0, body: "" };
-    const req = Readable.from([Buffer.from(JSON.stringify({ code }))]) as unknown as IncomingMessage;
-    (req as unknown as { headers: Record<string, string> }).headers = {
-      "content-type": "application/json",
-    };
-    (req as unknown as { socket: { remoteAddress: string } }).socket = { remoteAddress: "10.0.0.5" };
-    const res = new Writable({
-      write(chunk, _enc, cb) {
-        captured.body += chunk.toString();
-        cb();
-      },
-    }) as unknown as ServerResponse;
-    (res as unknown as { writeHead: (s: number) => void }).writeHead = (s: number) => {
-      captured.status = s;
-    };
+    const captured = { statusCode: 0, body: "" };
+    const req = fakeRequest(
+      "POST",
+      "/auth/handoff/exchange",
+      { "content-type": "application/json" },
+      JSON.stringify({ code }),
+    );
+    Object.defineProperty(req.socket, "remoteAddress", { value: "10.0.0.5" });
+    const res = capturingResponse(req, captured);
     await handleExchangeHandoff(req, res, async () => "x");
-    assert.equal(captured.status, 403);
+    assert.equal(captured.statusCode, 403);
     assert.equal(JSON.parse(captured.body).code, "HANDOFF_NOT_LOOPBACK");
     // The refusal did not consume the code.
     assert.equal((await post("/auth/handoff/exchange", { code })).status, 200);
