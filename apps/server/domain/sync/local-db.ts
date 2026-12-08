@@ -254,7 +254,7 @@ export async function findFileStateByInode(
     sql: "SELECT * FROM file_state WHERE cached_ino = ? AND cached_dev = ?",
     args: [ino, dev],
   });
-  return r.rows.map((row) => mapFileStateRow(row as unknown as Record<string, unknown>));
+  return r.rows.map((row) => mapFileStateRow(row));
 }
 
 export async function deleteFileState(fileId: string): Promise<void> {

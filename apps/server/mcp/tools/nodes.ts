@@ -319,7 +319,7 @@ export function registerNodeTools(server: McpServer, ctx: SessionCtx): void {
         });
         if (children.rows.length > 0) {
           const list = children.rows
-            .map((r) => `${r.type}:${r.name} (${r.id})`)
+            .map((r) => `${String(r.type)}:${String(r.name)} (${String(r.id)})`)
             .join("; ");
           return {
             content: [

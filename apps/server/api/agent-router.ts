@@ -15,7 +15,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { mkdir, rename as fsRename, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import type { DbClient } from "../infra/db.js";
 import { z, type ZodType } from "zod";
 import type { RequestIdentity } from "../auth/request-identity.js";
 import { parseBody, parseJsonBody, respondApiError, respondError, respondJson } from "../http/middleware.js";
@@ -110,7 +109,7 @@ import type {
 // readShowtimePreview) take a db parameter their agent-mode callers cannot
 // supply -- the agent has no graph db. Passing this sentinel documents the
 // contract instead of hiding it.
-const NO_DB = null as unknown as DbClient;
+const NO_DB = null;
 
 // A central 404 relayed with the central server's own code and params
 // (SESSION_NOT_FOUND, NOT_FOUND...); a 404 that carries no known code

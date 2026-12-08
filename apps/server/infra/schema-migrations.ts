@@ -363,7 +363,7 @@ const MIGRATIONS: Migration[] = [
         const details = violations.rows
           .map(
             (r) =>
-              `${r.type}:${r.name} (${r.id}) has ${r.org_count} belongs_to -> organization edges`,
+              `${String(r.type)}:${String(r.name)} (${String(r.id)}) has ${String(r.org_count)} belongs_to -> organization edges`,
           )
           .join("; ");
         throw new Error(
@@ -1108,9 +1108,12 @@ const MIGRATIONS: Migration[] = [
             AND json_extract(meta, '$.access_group') IS NOT NULL`,
       );
       for (const r of rows.rows) {
-        const email = String(
-          JSON.parse(String(r.meta)).access_group ?? "",
-        ).toLowerCase();
+        const meta: unknown = JSON.parse(String(r.meta));
+        const group =
+          meta !== null && typeof meta === "object" && "access_group" in meta
+            ? meta.access_group
+            : undefined;
+        const email = String(group ?? "").toLowerCase();
         if (!email) continue;
         await db.execute({
           sql: `INSERT OR IGNORE INTO node_access (node_id, kind, principal, display_email, added_by)

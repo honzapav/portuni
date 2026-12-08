@@ -86,7 +86,7 @@ async function linuxWrite(remoteName: string, value: string): Promise<void> {
       "portuni",
     ]);
     let err = "";
-    p.stderr.on("data", (d) => {
+    p.stderr.on("data", (d: Buffer) => {
       err += d.toString();
     });
     p.on("exit", (code) =>

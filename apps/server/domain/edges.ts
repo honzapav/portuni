@@ -159,7 +159,7 @@ export async function moveNodeToOrganization(
   if (orgRes.rows[0].type !== "organization") {
     throw new EdgeError(
       "MOVE_TARGET_NOT_ORGANIZATION",
-      `target ${newOrgId} is not an organization (type: ${orgRes.rows[0].type})`,
+      `target ${newOrgId} is not an organization (type: ${String(orgRes.rows[0].type)})`,
       { targetId: newOrgId, type: String(orgRes.rows[0].type) },
     );
   }

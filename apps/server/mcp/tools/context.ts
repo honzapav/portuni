@@ -347,7 +347,7 @@ export async function buildContextPayload(
             ORDER BY created_at DESC LIMIT 50`,
     args: [nodeId],
   });
-  rootEvents = rootEvRes.rows.map((e) => ({
+  rootEvents = rootEvRes.rows.map((e): Record<string, unknown> => ({
     id: e.id as string,
     type: e.type as string,
     content: e.content as string,

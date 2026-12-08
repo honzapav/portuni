@@ -271,7 +271,7 @@ function createPushQueue<T>(): PushQueue<T> {
       return {
         next(): Promise<IteratorResult<T>> {
           if (buffer.length > 0) return Promise.resolve({ value: buffer.shift() as T, done: false });
-          if (ended) return Promise.resolve({ value: undefined as unknown as T, done: true });
+          if (ended) return Promise.resolve({ value: undefined, done: true });
           return new Promise((resolve) => {
             waiter = resolve;
           });
@@ -811,7 +811,7 @@ async function translateSubagentAssistantMessage(
   cwd: string,
   sink: EventSink,
 ): Promise<void> {
-  const blocks = (msg.message as { content?: unknown }).content;
+  const blocks = msg.message.content;
   if (!Array.isArray(blocks)) return;
   for (const block of blocks) {
     if (block.type === "tool_use") await startToolCall(block, parentToolUseId, state, cwd, sink);
@@ -871,9 +871,9 @@ async function translateAssistantMessage(
   sink: EventSink,
   now: () => number,
 ): Promise<void> {
-  const message = msg.message as { model?: unknown; usage?: unknown; content?: unknown };
+  const message = msg.message as { model?: unknown; usage?: unknown };
   if (typeof message.model === "string") state.model = message.model;
-  const blocks = message.content;
+  const blocks = msg.message.content;
   if (!Array.isArray(blocks)) return;
   for (const block of blocks) {
     if (block.type === "text" && typeof block.text === "string") {
@@ -922,10 +922,10 @@ function translateUserMessage(
   const content = msg.message.content;
   if (!Array.isArray(content)) return;
   for (const block of content) {
-    if (!block || typeof block !== "object" || (block as unknown as Record<string, unknown>).type !== "tool_result") {
+    if (!block || typeof block !== "object" || block.type !== "tool_result") {
       continue;
     }
-    const result = block as { tool_use_id: string; is_error?: boolean; content?: unknown };
+    const result = block;
     const pending = state.pendingToolCalls.get(result.tool_use_id);
     if (!pending) continue;
     state.pendingToolCalls.delete(result.tool_use_id);

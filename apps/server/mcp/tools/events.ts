@@ -169,7 +169,11 @@ export function registerEventTools(server: McpServer, ctx: SessionCtx): void {
       }
 
       // Merge resolution into existing meta
-      const existingMeta = row.meta ? JSON.parse(row.meta) : {};
+      const parsedMeta: unknown = row.meta ? JSON.parse(row.meta) : {};
+      const existingMeta: Record<string, unknown> =
+        parsedMeta !== null && typeof parsedMeta === "object" && !Array.isArray(parsedMeta)
+          ? { ...parsedMeta }
+          : {};
       if (args.resolution !== undefined) {
         existingMeta.resolution = args.resolution;
       }
@@ -389,7 +393,7 @@ export function registerEventTools(server: McpServer, ctx: SessionCtx): void {
         args: [...values, limit],
       });
 
-      const allEvents = result.rows.map((row) => ({
+      const allEvents = result.rows.map((row): Record<string, unknown> & { node_id: string } => ({
         id: row.id,
         node_id: row.node_id as string,
         node_name: row.node_name,

@@ -3,7 +3,7 @@
 
 import type { DbClient } from "../../infra/db.js";
 import { NodeRow } from "../../shared/types.js";
-import type { DetailEdge, NodeDetail } from "../../shared/api-types.js";
+import type { DetailEdge, DetailEvent, NodeDetail } from "../../shared/api-types.js";
 import { listUserMirrors, unregisterMirror } from "../sync/mirror-registry.js";
 import { getLocalMirror } from "../sync/local-db.js";
 import { deriveLocalPath, buildNodeRoot } from "../sync/remote-path.js";
@@ -194,7 +194,7 @@ export async function loadNodeDetail(
     };
   });
 
-  const events = eventRes.rows.map((e) => ({
+  const events = eventRes.rows.map((e): DetailEvent => ({
     id: e.id as string,
     type: e.type as string,
     content: e.content as string,

@@ -102,7 +102,7 @@ export interface CentralClient {
   putFileRaw(
     nodeId: string,
     relPath: string,
-    bytes: Buffer,
+    bytes: Buffer<ArrayBuffer>,
     opts?: PutFileOpts,
   ): Promise<{ version: string; canonicalHash: string }>;
   // Record+remote rename on central (POST /nodes/:id/files/:id/rename):
@@ -220,7 +220,7 @@ const UPLOAD_MIN_BYTES_PER_SEC = 256 * 1024;
 
 // A request body that is sent as-is instead of as JSON.
 interface RawBody {
-  raw: Buffer;
+  raw: Buffer<ArrayBuffer>;
   contentType: string;
 }
 
@@ -253,7 +253,7 @@ export function createHttpCentralClient(args: HttpClientArgs): CentralClient {
         "x-portuni-request-id": requestId,
         ...(raw ? { "content-type": raw.contentType } : body !== undefined ? { "content-type": "application/json" } : {}),
       },
-      body: raw ? (raw.raw as unknown as BodyInit) : body !== undefined ? JSON.stringify(body) : undefined,
+      body: raw ? raw.raw : body !== undefined ? JSON.stringify(body) : undefined,
       signal: AbortSignal.timeout(timeoutMs),
     });
     let json: unknown = null;

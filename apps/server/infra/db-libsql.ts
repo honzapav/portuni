@@ -9,7 +9,7 @@ import type { DbClient, DbResultSet, DbRow, DbTransactionMode, InStatement } fro
 function toDbResultSet(rs: ResultSet): DbResultSet {
   return {
     columns: rs.columns,
-    rows: rs.rows.map((row) => ({ ...(row as unknown as Record<string, unknown>) }) as DbRow),
+    rows: rs.rows.map((row): DbRow => ({ ...row })),
     rowsAffected: rs.rowsAffected,
     lastInsertRowid: rs.lastInsertRowid,
   };

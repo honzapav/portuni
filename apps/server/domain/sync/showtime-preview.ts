@@ -93,7 +93,7 @@ function findEocd(zip: Buffer): number {
 // filename and, from a local mirror, its absolute path (the desktop preview
 // hands that path to the portuni-html protocol, which unzips it itself).
 export async function readShowtimePreview(
-  db: DbClient,
+  db: DbClient | null,
   a: { userId: string; nodeId: string; relPath: string },
 ): Promise<{
   content: string;
@@ -122,6 +122,11 @@ export async function readShowtimePreview(
     localPath = abs;
     filename = basename(abs);
   } else {
+    // Agent mode passes no graph db: without a mirror there is nothing it
+    // can read the bundle from.
+    if (db === null) {
+      throw new FileContentError(`file not found: ${a.relPath}`, "NOT_FOUND", undefined, { path: a.relPath });
+    }
     const r = await readFileBytesRemote(db, { nodeId: a.nodeId, relPath: a.relPath });
     bytes = r.bytes;
     filename = r.filename;

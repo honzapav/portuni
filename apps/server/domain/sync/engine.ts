@@ -966,7 +966,7 @@ export async function mapWithConcurrency<T, R>(
   limit: number,
   fn: (item: T) => Promise<R>,
 ): Promise<R[]> {
-  const results: R[] = new Array(items.length);
+  const results: R[] = new Array<R>(items.length);
   let next = 0;
   const worker = async (): Promise<void> => {
     while (true) {
@@ -1100,7 +1100,7 @@ export async function statusScan(db: DbClient, a: StatusArgs): Promise<StatusRes
   }
 
   const rowResults = await mapWithConcurrency(
-    rowsRes.rows as unknown as Record<string, unknown>[],
+    rowsRes.rows,
     STATUS_SCAN_CONCURRENCY,
     (row) => scanRow(db, localOnly, row, nodeInfoCache, mirrorCache, fileStates, listings),
   );

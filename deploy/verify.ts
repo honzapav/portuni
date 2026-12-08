@@ -236,7 +236,8 @@ export function githubGet(
     if (!res.ok) {
       throw new Error(`GitHub API ${res.status} for GET ${path}`);
     }
-    return res.json();
+    const body: unknown = await res.json();
+    return body;
   };
 }
 

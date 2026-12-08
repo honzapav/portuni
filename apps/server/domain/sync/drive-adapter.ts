@@ -66,6 +66,16 @@ async function* rechunk(source: AsyncIterable<Uint8Array> | Iterable<Uint8Array>
   if (held > 0) yield parts.length === 1 ? parts[0] : Buffer.concat(parts, held);
 }
 
+// fetch's BodyInit takes only ArrayBuffer-backed views. Node's own buffers
+// always are; a view over a SharedArrayBuffer is copied out first.
+function fetchableBytes(buf: Buffer): Buffer<ArrayBuffer> {
+  return isArrayBufferBacked(buf) ? buf : Buffer.from(buf);
+}
+
+function isArrayBufferBacked(buf: Buffer): buf is Buffer<ArrayBuffer> {
+  return buf.buffer instanceof ArrayBuffer;
+}
+
 // `Range: bytes=0-N` of a 308 answer -> the number of bytes the session
 // holds. No header means nothing has been received yet.
 function receivedFromRange(header: string | null): number {
@@ -84,7 +94,7 @@ async function mapWithConcurrency<T, R>(
   limit: number,
   fn: (item: T) => Promise<R>,
 ): Promise<R[]> {
-  const results: R[] = new Array(items.length);
+  const results: R[] = new Array<R>(items.length);
   let next = 0;
   const worker = async (): Promise<void> => {
     while (true) {
@@ -477,7 +487,7 @@ export function createDriveAdapter(
     const res = await driveFetch(url, {
       method,
       headers: { ...await authHeaders(), "Content-Type": `multipart/related; boundary=${boundary}` },
-      body: body as unknown as BodyInit,
+      body,
     });
     if (!res.ok) throw new Error(`Drive upload: ${res.status} ${await res.text()}`);
     const file = (await res.json()) as DriveFile;
@@ -588,7 +598,7 @@ export function createDriveAdapter(
           res = await driveFetch(sessionUri!, {
             method: "PUT",
             headers: { ...await authHeaders(), "Content-Range": `bytes ${from}-${end - 1}/${size}` },
-            body: chunk.subarray(from - start) as unknown as BodyInit,
+            body: fetchableBytes(chunk.subarray(from - start)),
             signal: AbortSignal.timeout(UPLOAD_REQUEST_TIMEOUT_MS),
           });
         } catch (e) {

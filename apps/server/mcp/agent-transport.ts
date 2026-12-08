@@ -200,7 +200,7 @@ function upstreamUrl(centralUrl: string, homeNodeId: string | null): URL {
 // the historical `capabilities: {}`, so central knows it can send the
 // agent-mode session an elicitation request at all.
 function extractDownstreamCapabilities(body: unknown): ClientCapabilities | undefined {
-  const msg = Array.isArray(body) ? body[0] : body;
+  const msg: unknown = Array.isArray(body) ? body[0] : body;
   if (
     msg !== null &&
     typeof msg === "object" &&

@@ -83,7 +83,7 @@ export function registerGetNodeTool(server: McpServer, ctx: SessionCtx): void {
         }
         if (inScopeRows.length > 1) {
           const matches = inScopeRows
-            .map((r) => `${r.type}:${r.name} (${r.id})`)
+            .map((r) => `${String(r.type)}:${String(r.name)} (${String(r.id)})`)
             .join("; ");
           return {
             content: [
@@ -205,12 +205,13 @@ export function registerGetNodeTool(server: McpServer, ctx: SessionCtx): void {
       //    data_sources, tools, goal, lifecycle_state) come from root;
       //    everything else retains the previous shape so existing consumers
       //    are unaffected.
+      const meta: unknown = row.meta ? JSON.parse(row.meta) : null;
       const node = {
         id: row.id,
         type: row.type,
         name: row.name,
         description: row.description,
-        meta: row.meta ? JSON.parse(row.meta) : null,
+        meta,
         status: row.status,
         visibility: row.visibility,
         goal: root.goal,

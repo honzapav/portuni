@@ -257,7 +257,7 @@ export async function createNodeInternal(
     }
     if (orgCheck.rows[0].type !== "organization") {
       throw new Error(
-        `${args.organization_id} is a ${orgCheck.rows[0].type}, not an organization`,
+        `${args.organization_id} is a ${String(orgCheck.rows[0].type)}, not an organization`,
       );
     }
   }

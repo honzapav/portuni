@@ -102,19 +102,20 @@ export function filterStatusResult(
   const offset = Math.max(0, opts.offset ?? 0);
   let truncated = false;
 
-  const out = {} as Record<keyof StatusResult, unknown[]>;
-  for (const key of keys) {
+  const bucket = <T extends StatusFileEntry | NewLocalEntry | NewRemoteEntry | DeletedRemoteEntry>(
+    key: keyof StatusResult,
+    entries: T[],
+  ): T[] => {
     // deleted_remote is not part of the classes vocabulary -- it is only
     // ever excluded by class restriction when the restriction targets a
     // different, unrelated bucket set on purpose (see the field comment).
     if (restrict && key !== "deleted_remote" && !includedBuckets!.has(key)) {
-      out[key] = [];
-      continue;
+      return [];
     }
-    let arr = result[key] as unknown[];
+    let arr = entries;
     if (prefix) {
       arr = arr.filter((e) => {
-        const p = entryPath(key, e as StatusFileEntry | NewLocalEntry | NewRemoteEntry | DeletedRemoteEntry);
+        const p = entryPath(key, e);
         return p?.startsWith(prefix) ?? false;
       });
     }
@@ -122,10 +123,24 @@ export function filterStatusResult(
     const windowed =
       limit !== undefined ? arr.slice(offset, offset + limit) : offset > 0 ? arr.slice(offset) : arr;
     if (windowed.length < filteredTotal) truncated = true;
-    out[key] = windowed;
-  }
+    return windowed;
+  };
 
-  return { ...(out as unknown as StatusResult), counts, truncated };
+  const out: StatusResult = {
+    clean: bucket("clean", result.clean),
+    push_candidates: bucket("push_candidates", result.push_candidates),
+    pull_candidates: bucket("pull_candidates", result.pull_candidates),
+    conflicts: bucket("conflicts", result.conflicts),
+    remote_missing: bucket("remote_missing", result.remote_missing),
+    remote_error: bucket("remote_error", result.remote_error),
+    native: bucket("native", result.native),
+    new_local: bucket("new_local", result.new_local),
+    new_remote: bucket("new_remote", result.new_remote),
+    deleted_local: bucket("deleted_local", result.deleted_local),
+    deleted_remote: bucket("deleted_remote", result.deleted_remote),
+  };
+
+  return { ...out, counts, truncated };
 }
 
 // The classes a personal workspace can have (#575): it has no remote

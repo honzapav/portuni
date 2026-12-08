@@ -77,7 +77,7 @@ async function dumpWithin(
   const idx = await tx.execute(
     "SELECT sql FROM sqlite_master WHERE type IN ('index','trigger') AND sql IS NOT NULL AND name NOT LIKE 'sqlite_%'",
   );
-  for (const r of idx.rows) chunks.push(`${r.sql};\n`);
+  for (const r of idx.rows) chunks.push(`${String(r.sql)};\n`);
   chunks.push("\nCOMMIT;\nPRAGMA foreign_keys=ON;\n");
 
   return chunks.join("");

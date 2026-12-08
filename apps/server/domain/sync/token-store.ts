@@ -6,10 +6,8 @@ export interface TokenStore {
   delete(remoteName: string): Promise<void>;
 }
 
-type TokenStoreKind = "file" | "keychain" | "varlock";
-
 async function createTokenStore(): Promise<TokenStore> {
-  const kind = (process.env.PORTUNI_TOKEN_STORE as TokenStoreKind | undefined) ?? "file";
+  const kind = process.env.PORTUNI_TOKEN_STORE ?? "file";
   switch (kind) {
     case "file": return (await import("./token-store-file.js")).createFileTokenStore();
     case "keychain": return (await import("./token-store-keychain.js")).createKeychainTokenStore();
