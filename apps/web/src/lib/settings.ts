@@ -5,6 +5,11 @@
 import { scopedKey } from "./workspace-storage";
 import { isPlanEmpty, type FilePlan } from "./file-plan";
 
+// A stored JSON value, untrusted until checked: anything may have written the key.
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
 // Showtime integration (Settings -> Integrace). Off by default: with it on, a
 // `.showtime` deck opens in the rendered preview (the preview.html Showtime
 // packs into the bundle) and the preview offers "Otevřít v Showtime" when
@@ -41,7 +46,7 @@ export function loadOpenNodes(): string[] {
   try {
     const raw = window.localStorage.getItem(scopedKey(OPEN_NODES_KEY));
     if (!raw) return [];
-    const parsed = JSON.parse(raw);
+    const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
     return parsed.filter((x): x is string => typeof x === "string");
   } catch {
@@ -68,8 +73,8 @@ export function loadCollapsedFolders(nodeId: string): Set<string> {
   try {
     const raw = window.localStorage.getItem(scopedKey(COLLAPSED_FOLDERS_KEY));
     if (!raw) return new Set();
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return new Set();
+    const parsed: unknown = JSON.parse(raw);
+    if (!isRecord(parsed)) return new Set();
     const paths = parsed[nodeId];
     if (!Array.isArray(paths)) return new Set();
     return new Set(paths.filter((p): p is string => typeof p === "string"));
@@ -83,8 +88,8 @@ export function saveCollapsedFolders(nodeId: string, paths: Set<string>): void {
   try {
     const key = scopedKey(COLLAPSED_FOLDERS_KEY);
     const raw = window.localStorage.getItem(key);
-    const parsed = raw ? JSON.parse(raw) : {};
-    const all = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+    const parsed: unknown = raw ? JSON.parse(raw) : {};
+    const all: Record<string, unknown> = isRecord(parsed) ? parsed : {};
     if (paths.size === 0) {
       delete all[nodeId];
     } else {
@@ -130,9 +135,9 @@ export function loadFilePlan(nodeId: string): FilePlan {
   try {
     const raw = window.localStorage.getItem(scopedKey(FILE_PLAN_KEY));
     if (!raw) return empty;
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return empty;
-    return parseFilePlan((parsed as Record<string, unknown>)[nodeId]) ?? empty;
+    const parsed: unknown = JSON.parse(raw);
+    if (!isRecord(parsed)) return empty;
+    return parseFilePlan(parsed[nodeId]) ?? empty;
   } catch {
     return empty;
   }
@@ -143,8 +148,8 @@ export function saveFilePlan(nodeId: string, plan: FilePlan): void {
   try {
     const key = scopedKey(FILE_PLAN_KEY);
     const raw = window.localStorage.getItem(key);
-    const parsed = raw ? JSON.parse(raw) : {};
-    const all = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+    const parsed: unknown = raw ? JSON.parse(raw) : {};
+    const all: Record<string, unknown> = isRecord(parsed) ? parsed : {};
     if (isPlanEmpty(plan)) {
       delete all[nodeId];
     } else {

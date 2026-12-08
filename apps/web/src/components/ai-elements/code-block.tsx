@@ -39,12 +39,8 @@ import {
   useRef,
   useState,
 } from "react";
-import type {
-  BundledLanguage,
-  BundledTheme,
-  HighlighterGeneric,
-  ThemedToken,
-} from "shiki";
+import type { BundledLanguage, ThemedToken } from "shiki";
+import type { HighlighterCore } from "shiki/core";
 // Curated languages only -- shiki's own `createHighlighter` makes every
 // grammar it ships reachable (#380). See lib/streamdown-code.ts.
 import { createHighlighter } from "@/lib/streamdown-code";
@@ -152,7 +148,7 @@ const CodeBlockContext = createContext<CodeBlockContextType>({
 // Highlighter cache (singleton per language)
 const highlighterCache = new Map<
   string,
-  Promise<HighlighterGeneric<BundledLanguage, BundledTheme>>
+  Promise<HighlighterCore>
 >();
 
 // Token cache
@@ -169,7 +165,7 @@ const getTokensCacheKey = (code: string, language: BundledLanguage) => {
 
 const getHighlighter = (
   language: BundledLanguage
-): Promise<HighlighterGeneric<BundledLanguage, BundledTheme>> => {
+): Promise<HighlighterCore> => {
   const cached = highlighterCache.get(language);
   if (cached) {
     return cached;

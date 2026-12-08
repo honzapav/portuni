@@ -18,7 +18,6 @@ import type {
   NodeCollection,
   NodeSingular,
 } from "cytoscape";
-// @ts-expect-error — fcose has no first-party types
 import fcose from "cytoscape-fcose";
 import type { GraphPayload, GraphNode } from "../types";
 import { STRUCTURAL_RELATIONS } from "../lib/colors";
@@ -28,6 +27,17 @@ import { savePositions } from "../api";
 import { foldForSearch } from "../lib/normalize";
 
 cytoscape.use(fcose);
+
+// fcose's options: the base layout options cytoscape types, plus fcose's own
+// tuning keys (the extension ships no types for them).
+type FcoseLayoutOptions = cytoscape.BaseLayoutOptions & Record<string, unknown>;
+
+declare global {
+  interface Window {
+    // Debug hook set once the graph mounts, for inspecting cytoscape from devtools.
+    __cy?: Core;
+  }
+}
 
 type Props = {
   graph: GraphPayload;
@@ -994,7 +1004,7 @@ function applyInitialLayout(
       }))
     : undefined;
 
-  const layoutOptions: Record<string, unknown> = {
+  const layoutOptions: FcoseLayoutOptions = {
     name: "fcose",
     animate: true,
     animationDuration: 700,
@@ -1035,8 +1045,8 @@ function applyInitialLayout(
     layoutOptions.fixedNodeConstraint = fixedNodeConstraint;
   }
 
-  const layout = cy.layout(layoutOptions as unknown as cytoscape.LayoutOptions);
-  (layout as unknown as { one: (event: string, cb: () => void) => void }).one(
+  const layout = cy.layout(layoutOptions);
+  layout.one(
     "layoutstop",
     () => {
       clusterByTypeWithinOrg(cy);
@@ -1189,7 +1199,7 @@ function GraphView({
 
     cyRef.current = cy;
     // Debug hook — lets us inspect cytoscape from devtools. Safe to leave for now.
-    (window as unknown as { __cy: Core }).__cy = cy;
+    window.__cy = cy;
 
     // Resize observer: keep cytoscape in sync when the detail pane opens or
     // closes, or when the window resizes. We animate the refit so the graph
@@ -1901,7 +1911,7 @@ function GraphView({
   // out so the two handlers can't drift apart -- the same physics
   // governs "re-tile leaves" and "rebuild from scratch", they only
   // differ in whether org positions are restored after layoutstop.
-  const buildRelayoutOptions = useCallback(() => {
+  const buildRelayoutOptions = useCallback((): FcoseLayoutOptions => {
     return {
       name: "fcose",
       animate: true,
@@ -1924,7 +1934,7 @@ function GraphView({
       packComponents: true,
       randomize: true,
       quality: "proof",
-    } as unknown as cytoscape.LayoutOptions;
+    };
   }, []);
 
   // "Uspořádat uzly": re-tile the leaves *within* each org but keep
@@ -1973,13 +1983,14 @@ function GraphView({
     // fit:false -> we'll handle the camera ourselves once the manual
     // animation completes (otherwise the camera snaps to the new bbox
     // before the leaves visually arrive there).
-    const layout = cy.layout({
+    const options: FcoseLayoutOptions = {
       ...buildRelayoutOptions(),
       animate: false,
       fit: false,
-    } as cytoscape.LayoutOptions);
+    };
+    const layout = cy.layout(options);
 
-    (layout as unknown as { one: (e: string, cb: () => void) => void }).one(
+    layout.one(
       "layoutstop",
       () => {
         clusterByTypeWithinOrg(cy);
@@ -2069,13 +2080,14 @@ function GraphView({
       startPositions.set(n.id(), { x: p.x, y: p.y });
     });
 
-    const layout = cy.layout({
+    const options: FcoseLayoutOptions = {
       ...buildRelayoutOptions(),
       animate: false,
       fit: false,
-    } as cytoscape.LayoutOptions);
+    };
+    const layout = cy.layout(options);
 
-    (layout as unknown as { one: (e: string, cb: () => void) => void }).one(
+    layout.one(
       "layoutstop",
       () => {
         clusterByTypeWithinOrg(cy);

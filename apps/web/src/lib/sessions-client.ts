@@ -196,6 +196,11 @@ export interface WebSocketLike {
   new (url: string): WebSocketInstance;
   readonly OPEN: number;
 }
+// An event-handler slot. The socket calls it with its own event class (the
+// DOM's Event/MessageEvent, or `ws`'s), which differs per implementation;
+// method syntax makes the parameter bivariant so either class's slot fits,
+// while the handlers this transport installs only read what `E` declares.
+type SocketHandler<E> = { handle(ev: E): void }["handle"];
 export interface WebSocketInstance {
   readyState: number;
   send(data: string): void;
@@ -203,10 +208,10 @@ export interface WebSocketInstance {
   // `ws`'s own hard close (no handshake); absent on the browser class, in
   // which case close() is all there is.
   terminate?: () => void;
-  onopen: ((ev: unknown) => void) | null;
-  onmessage: ((ev: { data: unknown }) => void) | null;
-  onclose: ((ev: unknown) => void) | null;
-  onerror: ((ev: unknown) => void) | null;
+  onopen: SocketHandler<unknown> | null;
+  onmessage: SocketHandler<{ data: unknown }> | null;
+  onclose: SocketHandler<unknown> | null;
+  onerror: SocketHandler<unknown> | null;
 }
 
 // Browser/Vite dev-mode transport: a real WebSocket with its own
@@ -217,7 +222,7 @@ export interface WebSocketInstance {
 export function createDirectWsTransport(url: string, options: DirectWsTransportOptions = {}): Transport {
   const minBackoffMs = options.minBackoffMs ?? MIN_BACKOFF_MS;
   const maxBackoffMs = options.maxBackoffMs ?? MAX_BACKOFF_MS;
-  const WebSocketCtor: WebSocketLike = options.WebSocket ?? (globalThis.WebSocket as unknown as WebSocketLike);
+  const WebSocketCtor: WebSocketLike = options.WebSocket ?? globalThis.WebSocket;
   const connectTimeoutMs = options.connectTimeoutMs ?? CONNECT_TIMEOUT_MS;
   const frameListeners = listeners<[ServerFrame]>();
   const statusListeners = listeners<[ConnectionStatus]>();
