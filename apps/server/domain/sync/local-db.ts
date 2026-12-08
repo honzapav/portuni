@@ -238,7 +238,7 @@ export async function getFileStates(fileIds: string[]): Promise<Map<string, File
       args: chunk,
     });
     for (const row of r.rows) {
-      const mapped = mapFileStateRow(row as unknown as Record<string, unknown>);
+      const mapped = mapFileStateRow(row);
       out.set(mapped.file_id, mapped);
     }
   }

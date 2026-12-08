@@ -493,7 +493,7 @@ function buildAgentServer(
 
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const name = request.params.name;
-    const args = (request.params.arguments ?? {}) as Record<string, unknown>;
+    const args = request.params.arguments ?? {};
     if (DEVICE_LOCAL_TOOLS.has(name)) {
       // DEVICE_LOCAL_TOOLS never reach apps/server/mcp/tools/*.ts (they dispatch
       // straight to CentralClient/REST from here), so the domain-layer write

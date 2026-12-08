@@ -85,7 +85,7 @@ export async function handleUpdateDataSource(
       db,
       identity.userId,
       dsId,
-      body as Parameters<typeof updateDataSource>[3],
+      body,
     );
     respondJson(res, 200, row);
   } catch (err) {

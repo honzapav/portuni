@@ -1262,7 +1262,7 @@ export async function matchDeleteTombstones<
         // a live file would get its file_state deleted out from under it.
         const cur = await db.execute({
           sql: "SELECT remote_path FROM files WHERE id = ?",
-          args: [t.target_id as string],
+          args: [t.target_id],
         });
         if (cur.rows.length > 0 && (cur.rows[0].remote_path as string | null) === remotePath) {
           continue;

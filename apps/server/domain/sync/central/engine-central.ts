@@ -230,9 +230,9 @@ async function classifyRecord(
       ? (() => {
           try {
             return deriveLocalPath({
-              mirrorRoot: ctx.mirrorRoot as string,
+              mirrorRoot: ctx.mirrorRoot,
               nodeRoot: ctx.nodeRoot,
-              remotePath: rec.remote_path as string,
+              remotePath: rec.remote_path,
             });
           } catch {
             return null;

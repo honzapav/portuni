@@ -184,7 +184,7 @@ export async function getNodeSyncInfos(
         bucket = [];
         tombsByNode.set(nodeId, bucket);
       }
-      bucket.push(r as unknown as Record<string, unknown>);
+      bucket.push(r);
     }
 
     for (const row of nodesRes.rows) {

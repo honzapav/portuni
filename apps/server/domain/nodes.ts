@@ -263,7 +263,7 @@ export async function createNodeInternal(
   }
 
   if (args.lifecycle_state !== undefined) {
-    const valid = getLifecycleStatesForType(args.type as NodeType);
+    const valid = getLifecycleStatesForType(args.type);
     if (!valid.includes(args.lifecycle_state)) {
       throw new Error(
         `invalid lifecycle_state '${args.lifecycle_state}' for node type '${args.type}'. Valid: ${valid.join(", ")}`,
@@ -271,7 +271,7 @@ export async function createNodeInternal(
     }
   }
 
-  if (args.health !== undefined && !isHealthApplicableForType(args.type as NodeType)) {
+  if (args.health !== undefined && !isHealthApplicableForType(args.type)) {
     throw new Error(`health is only meaningful for type 'project' (got type '${args.type}')`);
   }
 

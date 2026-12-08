@@ -3,7 +3,7 @@
 
 import type { DbClient } from "../../infra/db.js";
 import { NodeRow } from "../../shared/types.js";
-import type { NodeDetail } from "../../shared/api-types.js";
+import type { DetailEdge, NodeDetail } from "../../shared/api-types.js";
 import { listUserMirrors, unregisterMirror } from "../sync/mirror-registry.js";
 import { getLocalMirror } from "../sync/local-db.js";
 import { deriveLocalPath, buildNodeRoot } from "../sync/remote-path.js";
@@ -86,14 +86,14 @@ export async function loadNodeDetail(
   if (nodeRes.rows.length === 0) return null;
   const row = NodeRow.parse(nodeRes.rows[0]);
 
-  const rawEdges = edgeRes.rows.map((edge) => {
+  const rawEdges = edgeRes.rows.map((edge): DetailEdge => {
     const sourceId = edge.source_id as string;
     const targetId = edge.target_id as string;
     const isOutgoing = sourceId === row.id;
     return {
       id: edge.id as string,
       relation: edge.relation as string,
-      direction: (isOutgoing ? "outgoing" : "incoming") as "outgoing" | "incoming",
+      direction: isOutgoing ? "outgoing" : "incoming",
       peer_id: isOutgoing ? targetId : sourceId,
       peer_name: isOutgoing ? (edge.target_name as string) : (edge.source_name as string),
       peer_type: isOutgoing ? (edge.target_type as string) : (edge.source_type as string),

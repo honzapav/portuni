@@ -115,7 +115,7 @@ export function startHttpServer(opts: StartHttpServerOptions = {}): HttpServerHa
     if (rawPath !== "/health") {
       const limiter = getOrCreateLimiter();
       const key = rateLimitKey(
-        req.headers.authorization as string | undefined,
+        req.headers.authorization,
         req.socket.remoteAddress,
       );
       const result = limiter.check(key);

@@ -64,7 +64,7 @@ export async function handleUpdateActor(
     const row = await updateActor(getDb(), identity.userId, {
       actor_id: actorId,
       ...(body as object),
-    } as Parameters<typeof updateActor>[2]);
+    });
     respondJson(res, 200, row);
   } catch (err) {
     respondError(res, `${req.method} /actors/${actorId}`, err);

@@ -143,7 +143,7 @@ const DEFAULT_MODELS_PROBE_TIMEOUT_MS = 20_000;
 async function readSettingsFile(path: string): Promise<ClaudeUserSettings | null> {
   try {
     const parsed: unknown = JSON.parse(await readFile(path, "utf8"));
-    return parsed && typeof parsed === "object" ? (parsed as ClaudeUserSettings) : null;
+    return parsed && typeof parsed === "object" ? parsed : null;
   } catch {
     return null;
   }
@@ -158,7 +158,7 @@ async function readManagedSettingsTier(): Promise<{ settings: ClaudeUserSettings
   try {
     const resolved = await resolveSettings({ settingSources: [], cwd: process.env.HOME ?? process.cwd() });
     if (!resolved.sources.some((s) => s.source === "managed")) return null;
-    return { settings: resolved.effective as ClaudeUserSettings };
+    return { settings: resolved.effective };
   } catch {
     return null;
   }
@@ -264,7 +264,7 @@ function createPushQueue<T>(): PushQueue<T> {
       if (waiter) {
         const resolve = waiter;
         waiter = null;
-        resolve({ value: undefined as unknown as T, done: true });
+        resolve({ value: undefined, done: true });
       }
     },
     [Symbol.asyncIterator](): AsyncIterator<T> {
@@ -1465,7 +1465,7 @@ export function createClaudeAdapter(deps: CreateClaudeAdapterDeps = {}): RunnerA
         detached: process.platform !== "win32",
       });
       state.capturedPid = child.pid ?? null;
-      return child as unknown as SpawnedProcess;
+      return child;
     }
 
     const executable = await resolveExecutable();
@@ -1574,14 +1574,14 @@ export function createClaudeAdapter(deps: CreateClaudeAdapterDeps = {}): RunnerA
         return;
       }
       if (msg.type === "result") {
-        await keepOfferedEffort(msg as { subtype: string; modelUsage?: Record<string, unknown> });
+        await keepOfferedEffort(msg);
         state.latestUsage = { usage: msg.usage, total_cost_usd: msg.total_cost_usd };
         // The window comes with the result's per-model usage; the ring
         // shows a bare count until the first one (spec, known gaps).
         const modelUsage = (msg as { modelUsage?: Record<string, { contextWindow?: unknown }> }).modelUsage ?? {};
         const entry = state.model ? modelUsage[state.model] : Object.values(modelUsage)[0];
         if (entry && typeof entry.contextWindow === "number") state.contextMaxTokens = entry.contextWindow;
-        const atTurnEnd = contextUsageAtTurnEnd(run.runId, state, msg.usage as unknown as Record<string, unknown> | undefined);
+        const atTurnEnd = contextUsageAtTurnEnd(run.runId, state, msg.usage);
         if (atTurnEnd) sink(atTurnEnd);
         // #411: a provider limit/error ends the run. The provider's own text
         // goes into the transcript once, then the prompt stream is ended so
@@ -1596,7 +1596,7 @@ export function createClaudeAdapter(deps: CreateClaudeAdapterDeps = {}): RunnerA
         // #490: which of our sends this turn answered -- taken here, before
         // the failure branch, so a result that ends the run leaves no
         // message counted as still unanswered either.
-        const consumed = consumeSendUuids(state.pendingSends, msg as Record<string, unknown>);
+        const consumed = consumeSendUuids(state.pendingSends, msg);
         const failure = interrupted ? null : providerResultFailure(msg);
         if (failure !== null && state.providerEndReason === null) {
           state.providerEndReason = failure.reason;

@@ -1009,7 +1009,7 @@ export async function handlePositions(
     const body = (await parseBody(req)) as
       | { updates?: Array<{ id?: string; x?: number; y?: number }> }
       | undefined;
-    const updates = Array.isArray(body?.updates) ? body!.updates : [];
+    const updates = Array.isArray(body?.updates) ? body.updates : [];
     if (updates.length === 0) {
       respondJson(res, 200, { updated: 0 });
       return;

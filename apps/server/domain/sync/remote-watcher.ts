@@ -450,7 +450,7 @@ async function relocateWatchedRecord(
     ],
   });
   publishNodeChange(a.nodeId, "files");
-  publishNodeChange(a.record.node_id as string, "files");
+  publishNodeChange(a.record.node_id, "files");
 }
 
 async function refreshOne(

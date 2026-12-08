@@ -227,7 +227,7 @@ export async function buildContextPayload(
     if (rootRes.rows.length === 0) {
       throw new Error(`node ${nodeId} not found`);
     }
-    rootRow = rootRes.rows[0] as unknown as Record<string, unknown>;
+    rootRow = rootRes.rows[0];
   }
 
   // 2. Walk the graph up to `depth` levels (bidirectional edge traversal).
@@ -260,7 +260,7 @@ export async function buildContextPayload(
           ORDER BY d, n.name`,
       args: [nodeId, depth],
     });
-    walkRows = walkResult.rows as unknown as Array<Record<string, unknown>>;
+    walkRows = walkResult.rows;
   }
 
   const nodeIds = walkRows.map((row) => row.node_id as string);
@@ -407,10 +407,10 @@ export async function buildContextPayload(
       const nid = e.node_id as string;
       if (!eventsByNode.has(nid)) eventsByNode.set(nid, []);
       eventsByNode.get(nid)!.push({
-        id: e.id as string,
-        type: e.type as string,
-        content: e.content as string,
-        created_at: e.created_at as string,
+        id: e.id,
+        type: e.type,
+        content: e.content,
+        created_at: e.created_at,
       });
     }
   }

@@ -112,7 +112,7 @@ export async function handleUpdateResponsibility(
     const row = await updateResponsibility(db, identity.userId, {
       responsibility_id: respId,
       ...(body as object),
-    } as Parameters<typeof updateResponsibility>[2]);
+    });
     respondJson(res, 200, row);
   } catch (err) {
     respondError(res, `${req.method} /responsibilities/${respId}`, err);

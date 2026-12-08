@@ -132,7 +132,7 @@ export function registerGetNodeTool(server: McpServer, ctx: SessionCtx): void {
         0,
         ctx.identity.userId,
         ctx.identity,
-        result.rows[0] as unknown as Record<string, unknown>,
+        result.rows[0],
       );
 
       // 3. Fetch local mirror from per-device sync.db (the context payload

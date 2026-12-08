@@ -59,7 +59,7 @@ async function main(): Promise<void> {
     ]);
     const atDest = await db.execute({
       sql: "SELECT id FROM files WHERE node_id = ? AND remote_path = ?",
-      args: [o.node_id as string, p.to_remote_path ?? ""],
+      args: [o.node_id, p.to_remote_path ?? ""],
     });
 
     if (record.rows.length === 0 && atSource.rows.length === 0) {

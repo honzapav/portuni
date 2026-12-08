@@ -1078,7 +1078,7 @@ export function createAgentRouter(client: CentralClient, opts?: AgentRouterOpts)
                 // repair_needed like the move handler above, not a raw 500
                 // that implies nothing happened.
                 respondJson(res, 200, {
-                  ...(r as Record<string, unknown>),
+                  ...r,
                   status: "repair_needed",
                   detail: { local_error: (e as Error).message },
                   repair_hint:

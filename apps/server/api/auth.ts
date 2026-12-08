@@ -357,7 +357,7 @@ export async function handleMintHandoff(
   nodeAccessible: (nodeId: string) => Promise<boolean>,
 ): Promise<void> {
   try {
-    const header = (req.headers.authorization as string | undefined) ?? "";
+    const header = req.headers.authorization ?? "";
     const token = header.startsWith("Bearer ") ? header.slice("Bearer ".length).trim() : "";
     if (!token) {
       respondApiError(res, 401, "BEARER_MISSING", "handoff requires a bearer token");

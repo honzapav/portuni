@@ -218,7 +218,7 @@ export function createCentralBackfillSweep(
       // offline or rate limited is a condition, not an error report. The
       // stack was identical for every mirror and carried a source excerpt
       // of the bundled sidecar with it.
-      const failure = stop as RoundFailure | null;
+      const failure = stop;
       if (failure?.kind === "unreachable" || failure?.kind === "rate_limited") {
         backoff = recordUnreachable(backoff, now());
         if (failure.kind === "rate_limited") {
