@@ -358,7 +358,7 @@ function DetailPaneBody({
     [node.id],
   );
   const [syncStatus, setSyncStatus] = useState<Map<string, SyncStatusFile>>(
-    () => SYNC_STATUS_CACHE.get(node.id) ?? new Map(),
+    () => SYNC_STATUS_CACHE.get(node.id) ?? new Map<string, SyncStatusFile>(),
   );
   // Flips to true after the read-only fetch finishes (success or error).
   // Used to gate the SyncBar button label and the Files-tab dot indicator
@@ -1140,7 +1140,7 @@ function DetailPaneBody({
 
         {editing && (
           <Section title={t(($) => $.detail.section.danger_zone)}>
-            <Button variant="destructive" size="sm" onClick={handleArchive} disabled={busy}>
+            <Button variant="destructive" size="sm" onClick={() => void handleArchive()} disabled={busy}>
               <Archive />
               {t(($) => $.detail.archive.button)}
             </Button>
@@ -1214,7 +1214,7 @@ function DetailPaneBody({
                   error={syncError}
                   statusLoaded={syncLoaded}
                   statusMap={syncStatus}
-                  onRun={handleRunSync}
+                  onRun={() => void handleRunSync()}
                 />
               ) : (
                 <span />
@@ -1317,7 +1317,7 @@ function DetailPaneBody({
                           key={edge.id || `${relation}:${edge.peer_name}:${edgeIndex}`}
                           edge={edge}
                           onSelect={onSelect}
-                          onRemove={() => handleRemoveEdge(edge.id)}
+                          onRemove={() => void handleRemoveEdge(edge.id)}
                           onChangeRelation={(next) =>
                             handleChangeEdgeRelation(edge, next)
                           }
@@ -1374,7 +1374,7 @@ function DetailPaneBody({
         {editing ? (
           <div className="flex gap-2">
             <Button
-              onClick={saveEdit}
+              onClick={() => void saveEdit()}
               disabled={saving || !draftName.trim()}
               className="flex-1"
             >
@@ -1559,10 +1559,12 @@ function ConnectionLink({
         <Button
           variant="ghost"
           size="icon-xs"
-          onClick={async () => {
-            await onChangeRelation(draftRelation);
-            setEditing(false);
-          }}
+          onClick={() =>
+            void (async () => {
+              await onChangeRelation(draftRelation);
+              setEditing(false);
+            })()
+          }
           disabled={disabled || draftRelation === edge.relation}
           title={t(($) => $.detail.connections.save_relation)}
           className="ml-0.5 text-[var(--color-accent)]"
@@ -1763,7 +1765,7 @@ function AddEdgeForm({
         </div>
       </div>
       <div className="mt-2 flex justify-end">
-        <Button size="sm" onClick={submit} disabled={!targetId || submitting || disabled}>
+        <Button size="sm" onClick={() => void submit()} disabled={!targetId || submitting || disabled}>
           {submitting ? t(($) => $.detail.connections.submitting) : t(($) => $.detail.connections.submit)}
         </Button>
       </div>
@@ -2152,7 +2154,7 @@ function EditableTextField({
         placeholder={t(($) => $.detail[field].placeholder)}
         className="field-sizing-fixed resize-y leading-relaxed"
       />
-      <SaveCancelButtons saving={saving} onSave={save} onCancel={cancel} />
+      <SaveCancelButtons saving={saving} onSave={() => void save()} onCancel={cancel} />
     </div>
   );
 }
@@ -2476,7 +2478,7 @@ function OwnerPicker({
                       size="sm"
                       data-row-index={idx}
                       onMouseEnter={() => setHighlight(idx)}
-                      onClick={() => pick(null)}
+                      onClick={() => void pick(null)}
                       className={`w-full justify-start gap-2 rounded-none text-left font-normal hover:bg-[var(--color-surface)] ${
                         isHighlight ? "bg-[var(--color-surface)]" : ""
                       } ${
@@ -2503,7 +2505,7 @@ function OwnerPicker({
                     size="sm"
                     data-row-index={idx}
                     onMouseEnter={() => setHighlight(idx)}
-                    onClick={() => pick(a.id)}
+                    onClick={() => void pick(a.id)}
                     className={`w-full justify-start gap-2 rounded-none text-left font-normal hover:bg-[var(--color-surface)] ${
                       isHighlight ? "bg-[var(--color-surface)]" : ""
                     } ${
@@ -2783,7 +2785,7 @@ function ResponsibilityItem({
           <SaveCancelButtons
             saving={saving}
             saveDisabled={!draftTitle.trim()}
-            onSave={save}
+            onSave={() => void save()}
             onCancel={cancel}
           />
         </div>
@@ -2816,7 +2818,7 @@ function ResponsibilityItem({
                 <Button
                   variant="ghost"
                   size="icon-xs"
-                  onClick={() => unassign(a.id)}
+                  onClick={() => void unassign(a.id)}
                   disabled={busy}
                   title={t(($) => $.detail.responsibilities.unassign)}
                   className="ml-0.5 size-4 rounded-full text-muted-foreground hover:bg-[var(--color-danger-bg)] hover:text-[var(--color-danger)]"
@@ -2850,7 +2852,7 @@ function ResponsibilityItem({
           <Button
             variant="ghost"
             size="icon-xs"
-            onClick={onMoveUp}
+            onClick={() => void onMoveUp()}
             disabled={busy || !canMoveUp}
             title={t(($) => $.detail.responsibilities.move_up)}
             className="text-muted-foreground"
@@ -2860,7 +2862,7 @@ function ResponsibilityItem({
           <Button
             variant="ghost"
             size="icon-xs"
-            onClick={onMoveDown}
+            onClick={() => void onMoveDown()}
             disabled={busy || !canMoveDown}
             title={t(($) => $.detail.responsibilities.move_down)}
             className="text-muted-foreground"
@@ -2880,7 +2882,7 @@ function ResponsibilityItem({
           <Button
             variant="destructive"
             size="icon-xs"
-            onClick={remove}
+            onClick={() => void remove()}
             disabled={busy}
             title={t(($) => $.detail.responsibilities.delete)}
           >
@@ -3003,7 +3005,7 @@ function AddResponsibilityForm({
       <CreateCancelFooter
         saving={saving}
         createDisabled={!title.trim()}
-        onCreate={submit}
+        onCreate={() => void submit()}
         onCancel={onCancel}
       />
     </div>
@@ -3109,7 +3111,7 @@ function EntityAttributeSection<TItem extends EntityAttributeItem>({
               busy={busyId === item.id}
               updateCreator={updateCreator}
               onSavedMutate={onMutate}
-              onRemove={() => remove(item)}
+              onRemove={() => void remove(item)}
               onError={onError}
             />
           ))}
@@ -3235,7 +3237,7 @@ function EntityAttributeItem<TItem extends EntityAttributeItem>({
         <SaveCancelButtons
           saving={saving}
           saveDisabled={!name.trim()}
-          onSave={save}
+          onSave={() => void save()}
           onCancel={cancel}
         />
       </li>
@@ -3366,7 +3368,7 @@ function AddEntityAttributeForm<TItem extends EntityAttributeItem>({
       <CreateCancelFooter
         saving={saving}
         createDisabled={!name.trim()}
-        onCreate={submit}
+        onCreate={() => void submit()}
         onCancel={onCancel}
       />
     </div>
@@ -3509,7 +3511,7 @@ function AssigneePicker({
                 variant="ghost"
                 size="sm"
                 disabled={disabled}
-                onClick={() => onPick(a.id)}
+                onClick={() => void onPick(a.id)}
                 className="w-full justify-start gap-2 rounded-none px-3 font-normal text-[11.5px]"
               >
                 <ActorOptionLabel actor={a} />
@@ -3619,7 +3621,7 @@ function RemoteFolderActions({ nodeId }: { nodeId: string }) {
       <Button
         variant="ghost"
         size="icon-xs"
-        onClick={copy}
+        onClick={(e) => void copy(e)}
         title={copyLabel}
         aria-label={copyLabel}
         className="text-muted-foreground"

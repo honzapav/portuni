@@ -134,7 +134,7 @@ export function EventCard({
           className="leading-relaxed"
         />
         <div className="mt-1.5 flex justify-end">
-          <Button size="sm" onClick={save} disabled={saving || !content.trim()}>
+          <Button size="sm" onClick={() => void save()} disabled={saving || !content.trim()}>
             {saving ? t(($) => $.events.card.saving) : t(($) => $.events.card.save)}
           </Button>
         </div>
@@ -178,7 +178,7 @@ export function EventCard({
             <Button
               variant="ghost"
               size="icon-xs"
-              onClick={resolve}
+              onClick={() => void resolve()}
               disabled={busy || saving}
               title={t(($) => $.events.card.mark_resolved)}
               className="text-muted-foreground hover:text-[var(--color-accent)]"
@@ -199,7 +199,7 @@ export function EventCard({
           <Button
             variant="destructive"
             size="icon-xs"
-            onClick={archive}
+            onClick={() => void archive()}
             disabled={busy || saving}
             title={t(($) => $.events.card.archive)}
           >
@@ -297,7 +297,7 @@ export function AddEventForm({
         className="leading-relaxed"
       />
       <div className="mt-2 flex justify-end">
-        <Button size="sm" onClick={submit} disabled={!content.trim() || submitting || disabled}>
+        <Button size="sm" onClick={() => void submit()} disabled={!content.trim() || submitting || disabled}>
           {submitting ? t(($) => $.events.add.submitting) : t(($) => $.events.add.submit)}
         </Button>
       </div>

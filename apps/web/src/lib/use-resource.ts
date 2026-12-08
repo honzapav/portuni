@@ -24,7 +24,9 @@ function useLoadEffect(
       return;
     }
     // A failure: ask again once it no longer blocks a retry.
-    const timer = setTimeout(() => load().catch(() => undefined), ERROR_RETRY_MS);
+    const timer = setTimeout(() => {
+      load().catch(() => undefined);
+    }, ERROR_RETRY_MS);
     return () => clearTimeout(timer);
   }, [wanted, value, error, version, load]);
 }

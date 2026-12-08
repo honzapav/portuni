@@ -41,7 +41,8 @@ function render() {
 // Nothing renders before the boot language's `common` and `errors` are
 // loaded and <html lang> is set, so no frame shows another language. A
 // failed catalog load still renders: i18next falls back to the bundled
-// English `common`.
-bootI18n()
+// English `common`. Module top level: nothing awaits the boot, so a throw
+// from render() surfaces as an unhandled rejection in the console.
+void bootI18n()
   .catch((err) => console.error("[i18n] boot failed", err))
   .then(render);

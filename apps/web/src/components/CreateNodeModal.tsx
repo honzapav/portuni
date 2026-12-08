@@ -122,7 +122,7 @@ export default function CreateNodeModal({
           <DialogTitle>{t(($) => $.create_node.title)}</DialogTitle>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit}>
+        <form onSubmit={(e) => void handleSubmit(e)}>
           <div className="space-y-4">
             <Field label={t(($) => $.create_node.field.type)} required>
               <Select

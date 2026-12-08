@@ -96,7 +96,7 @@ export function EditorHeaderActions({
       {!previewOnly && mode === "edit" && (
         <Button
           size="sm"
-          onClick={() => ed.save()}
+          onClick={() => void ed.save()}
           disabled={ed.saving || !ed.dirty}
           title={t(($) => $.editor.save_title)}
         >
@@ -157,10 +157,10 @@ export function EditorBody({
         <div className="pointer-events-none absolute inset-x-0 top-3 z-20 flex justify-center px-3">
           <div className="pointer-events-auto flex items-center gap-3 rounded-md border border-[var(--color-danger-border,var(--color-border))] bg-[color-mix(in_srgb,var(--color-danger)_14%,var(--color-bg))] px-4 py-2 text-[12.5px] text-[var(--color-text)] shadow-lg">
             <span>{t(($) => $.editor.conflict.message)}</span>
-            <Button variant="link" size="sm" onClick={ed.keepMine} className="h-auto p-0">
+            <Button variant="link" size="sm" onClick={() => void ed.keepMine()} className="h-auto p-0">
               {t(($) => $.editor.conflict.keep_mine)}
             </Button>
-            <Button variant="link" size="sm" onClick={ed.reloadTheirs} className="h-auto p-0">
+            <Button variant="link" size="sm" onClick={() => void ed.reloadTheirs()} className="h-auto p-0">
               {t(($) => $.editor.conflict.reload_theirs)}
             </Button>
           </div>
@@ -170,7 +170,7 @@ export function EditorBody({
         <div className="pointer-events-none absolute inset-x-0 top-3 z-20 flex justify-center px-3">
           <div className="pointer-events-auto flex items-center gap-3 rounded-md border border-[var(--color-border)] bg-[color-mix(in_srgb,var(--color-accent)_14%,var(--color-bg))] px-4 py-2 text-[12.5px] text-[var(--color-text)] shadow-lg">
             <span>{t(($) => $.editor.external_change.message)}</span>
-            <Button variant="link" size="sm" onClick={ed.reloadTheirs} className="h-auto p-0">
+            <Button variant="link" size="sm" onClick={() => void ed.reloadTheirs()} className="h-auto p-0">
               {t(($) => $.editor.external_change.reload)}
             </Button>
           </div>
@@ -193,7 +193,7 @@ export function EditorBody({
             }
           >
             {effectiveMode === "edit" ? (
-              <MarkdownEditor value={ed.content} onChange={ed.onChange} onSave={(v) => ed.save(v)} />
+              <MarkdownEditor value={ed.content} onChange={ed.onChange} onSave={(v) => void ed.save(v)} />
             ) : isShowtimePath(relPath) ? (
               <HtmlPreview
                 content={ed.content}
