@@ -221,7 +221,10 @@ export const MessageBranch = ({
   );
 };
 
-export type MessageBranchContentProps = HTMLAttributes<HTMLDivElement>;
+// Each child is one branch, keyed by its element key.
+export type MessageBranchContentProps = Omit<HTMLAttributes<HTMLDivElement>, "children"> & {
+  children: ReactElement | ReactElement[];
+};
 
 export const MessageBranchContent = ({
   children,

@@ -79,7 +79,7 @@ export async function fetchUsers(): Promise<User[]> {
   const res = await apiFetch("/users");
   if (res.status === 403) return [];
   await throwForStatus(res, "users");
-  return res.json();
+  return readJson(res);
 }
 
 // Actor shape returned by GET /actors. Mirrors the DB row; separate from
@@ -100,13 +100,13 @@ export type Actor = {
 export async function fetchGraph(): Promise<GraphPayload> {
   const res = await apiFetch("/graph");
   await throwForStatus(res, "graph");
-  return res.json();
+  return readJson(res);
 }
 
 export async function fetchNode(id: string): Promise<NodeDetail> {
   const res = await apiFetch(`/nodes/${encodeURIComponent(id)}`);
   await throwForStatus(res, "node");
-  const node: NodeDetail = await res.json();
+  const node = await readJson<NodeDetail>(res);
   // A team workspace serves node-detail with local_mirror:null (the central server
   // has no device state). Overlay it from the device here, in the single fetch
   // point, so EVERY consumer -- graph view, workspace ("Práce") view, the 5s
@@ -137,7 +137,7 @@ export async function fetchNode(id: string): Promise<NodeDetail> {
 export async function fetchNodeMirror(id: string): Promise<NodeMirrorResponse> {
   const res = await apiFetch(`/nodes/${encodeURIComponent(id)}/mirror`);
   await throwForStatus(res, "mirror");
-  return res.json();
+  return readJson(res);
 }
 
 export async function fetchNodeSyncStatus(
@@ -145,13 +145,13 @@ export async function fetchNodeSyncStatus(
 ): Promise<SyncStatusResponse> {
   const res = await apiFetch(`/nodes/${encodeURIComponent(id)}/sync-status`);
   await throwForStatus(res, "sync-status");
-  return res.json();
+  return readJson(res);
 }
 
 export async function fetchSyncPending(): Promise<SyncPendingResponse> {
   const res = await apiFetch(`/sync/pending`);
   await throwForStatus(res, "sync-pending");
-  return res.json();
+  return readJson(res);
 }
 
 // Workspace-wide mirror-watcher error diagnostics (#202) -- backs the
@@ -160,7 +160,7 @@ export async function fetchSyncPending(): Promise<SyncPendingResponse> {
 export async function fetchSyncHealth(): Promise<SyncHealthResponse> {
   const res = await apiFetch(`/sync/health`);
   await throwForStatus(res, "sync-health");
-  return res.json();
+  return readJson(res);
 }
 
 // What the remote watcher (#338) is doing, per remote. Central only: a
@@ -169,7 +169,7 @@ export async function fetchSyncHealth(): Promise<SyncHealthResponse> {
 export async function fetchSyncWatch(): Promise<SyncWatchResponse> {
   const res = await apiFetch(`/sync/watch`);
   await throwForStatus(res, "sync-watch");
-  return res.json();
+  return readJson(res);
 }
 
 // Browser-openable folder URL for a node on its routed remote. Returns
@@ -186,7 +186,7 @@ export async function fetchNodeFolderUrl(
 ): Promise<FolderUrlResponse> {
   const res = await apiFetch(`/nodes/${encodeURIComponent(id)}/folder-url`);
   await throwForStatus(res, "folder-url");
-  return res.json();
+  return readJson(res);
 }
 
 export async function fetchNodeFileUrl(
@@ -197,7 +197,7 @@ export async function fetchNodeFileUrl(
     `/nodes/${encodeURIComponent(id)}/file-url?file_id=${encodeURIComponent(fileId)}`,
   );
   await throwForStatus(res, "file-url");
-  return res.json();
+  return readJson(res);
 }
 
 // Node-detail *persistent* sessions list (#192, apps/server/domain/
@@ -575,6 +575,14 @@ async function throwForStatus(res: Response, label: string): Promise<void> {
   throw parseApiError(res.status, text, label);
 }
 
+// The one place a response body gets its type. The server's JSON answers are
+// typed by the shared contract (./types, apps/server/shared), not validated
+// at runtime, so the body is given the shape the caller declares: T is
+// inferred from the calling function's return type (or named explicitly).
+function readJson<T>(res: Response): Promise<T> {
+  return res.json() as Promise<T>;
+}
+
 // Exported for lib/runners.ts, which needs the same REST-over-api_request
 // plumbing but lives outside this file (a Tauri-invoke-only lib module
 // otherwise, per the runners.ts/profiles.ts split).
@@ -589,7 +597,7 @@ export async function jsonRequest<T>(
     body: body ? JSON.stringify(body) : undefined,
   });
   await throwForStatus(res, `${method} ${path}`);
-  return res.json();
+  return readJson(res);
 }
 
 export function updateNode(
@@ -694,7 +702,7 @@ export async function fetchActors(params?: {
   }
   const res = await apiFetch(`/actors?${qs}`);
   await throwForStatus(res, "actors");
-  return res.json();
+  return readJson(res);
 }
 
 export function createActor(input: {
@@ -885,7 +893,7 @@ export async function fetchFileContent(
   // than the preview) is a 422 NO_PREVIEW ApiError; the editor shows its
   // catalog text like any other error.
   await throwForStatus(res, "file content");
-  return res.json();
+  return readJson(res);
 }
 
 // A stylesheet, font or image the web HTML preview inlines from its
@@ -922,7 +930,7 @@ export async function saveFileContent(
       throw new FileConflictError(j.currentVersion);
   }
   await throwForStatus(res, "save");
-  return res.json();
+  return readJson(res);
 }
 
 export function createFile(
@@ -1004,7 +1012,7 @@ export async function resolveFileSync(
     },
   );
   await throwForStatus(res, "resolve");
-  return res.json();
+  return readJson(res);
 }
 
 export function deleteFile(nodeId: string, fileId: string): Promise<unknown> {
@@ -1019,7 +1027,7 @@ export function deleteFile(nodeId: string, fileId: string): Promise<unknown> {
 export async function fetchNodeAccess(id: string): Promise<NodeAccessResponse> {
   const res = await apiFetch(`/nodes/${encodeURIComponent(id)}/access`);
   await throwForStatus(res, "node-access");
-  return res.json();
+  return readJson(res);
 }
 
 export function putNodeAccess(
@@ -1077,7 +1085,7 @@ export async function requestNodeAccess(
       throw new AccessAlreadyVisibleError();
   }
   await throwForStatus(res, "access-request");
-  return res.json();
+  return readJson(res);
 }
 
 // GET /access/requests?status=... (manage scope) -- the caller's queue,
@@ -1170,7 +1178,7 @@ export interface MeResponse {
 export async function fetchMe(): Promise<MeResponse> {
   const res = await apiFetch("/me");
   await throwForStatus(res, "me");
-  return res.json();
+  return readJson(res);
 }
 
 // PATCH /me -- sets the account's UI language (Nastavení > Účet). The
@@ -1226,5 +1234,5 @@ export async function inviteUser(
     throw new InvalidEmailError();
   }
   await throwForStatus(res, "invite-user");
-  return res.json();
+  return readJson(res);
 }

@@ -89,7 +89,7 @@ export default function SyncOverview({
   useEffect(() => {
     if (job?.status !== "running") return;
     let cancelled = false;
-    const timer = window.setInterval(async () => {
+    const poll = async () => {
       let next: SyncJobSummary;
       try {
         next = await fetchSyncJob(job.id);
@@ -112,7 +112,9 @@ export default function SyncOverview({
           onMutated(null);
         }
       }
-    }, JOB_POLL_MS);
+    };
+    // poll() catches its own fetch failure; a tick has nothing to return to.
+    const timer = window.setInterval(() => void poll(), JOB_POLL_MS);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
@@ -187,7 +189,7 @@ export default function SyncOverview({
               <Button
                 type="button"
                 size="sm"
-                onClick={syncAll}
+                onClick={() => void syncAll()}
                 disabled={allBusy}
                 className="shrink-0"
               >
@@ -319,7 +321,7 @@ export default function SyncOverview({
                             type="button"
                             variant="ghost"
                             size="sm"
-                            onClick={() => syncOne(n.node_id)}
+                            onClick={() => void syncOne(n.node_id)}
                             disabled={isBusy}
                             className="text-muted-foreground"
                           >

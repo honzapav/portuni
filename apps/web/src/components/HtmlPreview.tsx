@@ -142,7 +142,7 @@ export default function HtmlPreview({
               {openError}
             </span>
           )}
-          <Button variant="ghost" size="xs" onClick={copyPath} title={t(($) => $.editor.html_preview.copy_path_title)} className="text-muted-foreground">
+          <Button variant="ghost" size="xs" onClick={() => void copyPath()} title={t(($) => $.editor.html_preview.copy_path_title)} className="text-muted-foreground">
             {copied ? t(($) => $.editor.html_preview.copied) : t(($) => $.editor.html_preview.copy_path)}
           </Button>
           {openButton && (
@@ -161,7 +161,7 @@ export default function HtmlPreview({
         }
         sandbox="allow-scripts"
         {...(useProtocol
-          ? { src: protocolUrl(localPath as string, version) }
+          ? { src: protocolUrl(localPath, version) }
           : { srcDoc: srcDoc ?? "" })}
         className="min-h-0 flex-1 border-0 bg-white"
       />

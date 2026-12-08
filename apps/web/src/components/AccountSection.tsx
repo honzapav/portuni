@@ -25,7 +25,7 @@ import { patchMeLocale } from "../api";
 import { meResource } from "../lib/resources";
 import { invalidateMe } from "../lib/use-me";
 import { applyUiLocale, PSEUDO_ENABLED } from "../i18n";
-import { isLocale, PSEUDO_LOCALE, type UiLocale } from "../../../server/shared/i18n/config";
+import { isLocale, PSEUDO_LOCALE } from "../../../server/shared/i18n/config";
 import { copyText } from "../lib/clipboard";
 import {
   isTauri,
@@ -238,7 +238,7 @@ function LanguagePicker() {
       // /me without another fetch.
       if (isLocale(value)) meResource.set(await patchMeLocale(value));
       else if (!(PSEUDO_ENABLED && value === PSEUDO_LOCALE)) return;
-      await applyUiLocale(value as UiLocale);
+      await applyUiLocale(value);
     } catch (e) {
       setError(displayError(e));
     } finally {
