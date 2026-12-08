@@ -24,7 +24,7 @@ function ctx(db: Awaited<ReturnType<typeof makeSharedDb>>["db"], mode: "env" | "
     db,
     mode,
     jwtSecret: SECRET,
-    adapter: new EnvAdapter({} as NodeJS.ProcessEnv),
+    adapter: new EnvAdapter({}),
     soloUserId: SOLO,
   };
 }

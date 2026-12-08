@@ -11,7 +11,6 @@ import { mkdtemp, rm, writeFile, mkdir, rename } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
-import type { Client } from "@libsql/client";
 import { makeSharedDb } from "./helpers/shared-db.js";
 import { registerMirror } from "../apps/server/domain/sync/mirror-registry.js";
 import {
@@ -24,6 +23,7 @@ import {
   getWatcherErrors,
   clearWatcherErrorBufferForTests,
 } from "../apps/server/domain/sync/watcher-error-buffer.js";
+import { unusedDbClient } from "./helpers/db.js";
 
 describe("ownerNodeForPath", () => {
   it("returns the innermost (longest-prefix) mirror containing the path", () => {
@@ -47,7 +47,7 @@ describe("createMirrorWatcher dispatch", () => {
     const calls: { nodeId: string; absPath: string }[] = [];
     let emit: ((p: string) => void) | null = null;
     const watcher = createMirrorWatcher({
-      db: {} as unknown as Client,
+      db: unusedDbClient(),
       userId: "U1",
       listMirrors: async () => [
         { user_id: "U1", node_id: "N1", local_path: "/m", registered_at: "" },
@@ -67,9 +67,9 @@ describe("createMirrorWatcher dispatch", () => {
     });
     await watcher.start();
     assert.ok(emit);
-    emit!("/m/wip/a.md");
-    emit!("/m/wip/a.md");
-    emit!("/m/wip/a.md");
+    emit("/m/wip/a.md");
+    emit("/m/wip/a.md");
+    emit("/m/wip/a.md");
     await delay(60);
     watcher.stop();
 
@@ -82,7 +82,7 @@ describe("createMirrorWatcher dispatch", () => {
     let releaseSlow: (() => void) | null = null;
     const emitters: Record<string, (p: string) => void> = {};
     const watcher = createMirrorWatcher({
-      db: {} as unknown as Client,
+      db: unusedDbClient(),
       userId: "U1",
       listMirrors: async () => [
         { user_id: "U1", node_id: "N1", local_path: "/m1", registered_at: "" },
@@ -129,7 +129,7 @@ describe("createMirrorWatcher dispatch", () => {
     const calls: string[] = [];
     let emit: ((p: string) => void) | null = null;
     const watcher = createMirrorWatcher({
-      db: {} as unknown as Client,
+      db: unusedDbClient(),
       userId: "U1",
       listMirrors: async () => [
         { user_id: "U1", node_id: "N1", local_path: "/m", registered_at: "" },
@@ -167,7 +167,7 @@ describe("createMirrorWatcher: watcher-error buffer wiring", () => {
   it("records a reconcile failure with the node id and path", async () => {
     let emit: ((p: string) => void) | null = null;
     const watcher = createMirrorWatcher({
-      db: {} as unknown as Client,
+      db: unusedDbClient(),
       userId: "U1",
       listMirrors: async () => [
         { user_id: "U1", node_id: "N1", local_path: "/m", registered_at: "" },
@@ -198,7 +198,7 @@ describe("createMirrorWatcher: watcher-error buffer wiring", () => {
     let emit: ((p: string) => void) | null = null;
     let shouldFail = true;
     const watcher = createMirrorWatcher({
-      db: {} as unknown as Client,
+      db: unusedDbClient(),
       userId: "U1",
       listMirrors: async () => [
         { user_id: "U1", node_id: "N1", local_path: "/m", registered_at: "" },
@@ -231,7 +231,7 @@ describe("createMirrorWatcher: watcher-error buffer wiring", () => {
   it("a repeated failure for the same path stays one entry (dedupe)", async () => {
     let emit: ((p: string) => void) | null = null;
     const watcher = createMirrorWatcher({
-      db: {} as unknown as Client,
+      db: unusedDbClient(),
       userId: "U1",
       listMirrors: async () => [
         { user_id: "U1", node_id: "N1", local_path: "/m", registered_at: "" },
@@ -269,7 +269,7 @@ describe("createMirrorWatcher refresh", () => {
     const emitters = new Map<string, (p: string) => void>();
     const calls: { nodeId: string; absPath: string }[] = [];
     const deps = {
-      db: {} as unknown as Client,
+      db: unusedDbClient(),
       userId: "U1",
       listMirrors: async () => [...mirrors],
       reconcile: async (a: { userId: string; nodeId: string; absPath: string }) => {
@@ -416,7 +416,7 @@ describe("createMirrorWatcher refresh", () => {
     assert.ok(listener, "watcher subscribed to registry changes on start");
 
     h.mirrors.push({ user_id: "U1", node_id: "N2", local_path: "/m2", registered_at: "" });
-    listener!();
+    listener();
     await delay(40); // notification-triggered refresh is fire-and-forget
     assert.ok(h.watchedRoots.includes("/m2"), "notification triggered a refresh");
 
@@ -562,7 +562,7 @@ describe("createMirrorWatcher onReconciled", () => {
     const reconciled: string[] = [];
     let emit: ((p: string) => void) | null = null;
     const watcher = createMirrorWatcher({
-      db: {} as unknown as Client,
+      db: unusedDbClient(),
       userId: "U1",
       listMirrors: async () => [
         { user_id: "U1", node_id: "N1", local_path: "/m", registered_at: "" },

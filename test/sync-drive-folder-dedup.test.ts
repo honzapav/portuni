@@ -11,7 +11,7 @@ import { resetSaTokenCacheForTests } from "../apps/server/domain/sync/drive-sa-a
 import { FakeDrive } from "./helpers/fake-drive.js";
 
 const { privateKey: pk } = generateKeyPairSync("rsa", { modulusLength: 2048 });
-const PRIVATE_KEY_PEM = pk.export({ type: "pkcs8", format: "pem" }) as string;
+const PRIVATE_KEY_PEM = pk.export({ type: "pkcs8", format: "pem" } as const);
 const sa = JSON.stringify({
   type: "service_account",
   client_email: "sa@proj.iam.gserviceaccount.com",
@@ -86,7 +86,7 @@ describe("Drive adapter: existing duplicate siblings", () => {
     const adapter = createDriveAdapter(remote, tokens);
     const st = await adapter.stat("wip/x.md");
     assert.ok(st, "file in the newer duplicate must still resolve");
-    assert.equal(st!.size, 1);
+    assert.equal(st.size, 1);
     const msgs = warn.mock.calls.map((c) => String(c.arguments[0]));
     assert.ok(
       msgs.some((m) => m.includes("duplicate") && m.includes("wip")),
@@ -123,8 +123,8 @@ describe("Drive adapter: existing duplicate siblings", () => {
     await adapter.rename("wip/x.md", "wip/y.md");
     const patch = drive.requests.find((r) => r.method === "PATCH" && r.url.includes(`/files/${fileId}`));
     assert.ok(patch);
-    assert.ok(!patch!.url.includes("addParents"), patch!.url);
-    assert.ok(!patch!.url.includes("removeParents"), patch!.url);
+    assert.ok(!patch.url.includes("addParents"), patch.url);
+    assert.ok(!patch.url.includes("removeParents"), patch.url);
     assert.equal(drive.files.get(fileId)!.name, "y.md");
   });
 });

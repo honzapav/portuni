@@ -137,7 +137,7 @@ describe("session runtime: one start per thread (#488)", () => {
     assert.equal((await store.getSession(session.id))?.state, "suspended");
 
     const gated = new GatedAdapter(new FakeRunnerAdapter({ script: [{ wait: "message" }] }));
-    registry.getAdapter = (id: string) => (id === "fake" ? (gated as RunnerAdapter) : null);
+    registry.getAdapter = (id: string) => (id === "fake" ? (gated) : null);
 
     const first = runtime.sendMessage(session.id, "one");
     const second = runtime.sendMessage(session.id, "two");
@@ -282,7 +282,7 @@ describe("session runtime: one start per thread (#488)", () => {
     assert.equal((await store.getSession(session.id))?.state, "suspended");
 
     const gated = new GatedAdapter(new FakeRunnerAdapter({ script: [{ wait: "message" }] }));
-    registry.getAdapter = (id: string) => (id === "fake" ? (gated as RunnerAdapter) : null);
+    registry.getAdapter = (id: string) => (id === "fake" ? (gated) : null);
     const send = runtime.sendMessage(session.id, "pokračuj");
     await gated.entered;
     // The resume run has a row and the thread says running, but no live

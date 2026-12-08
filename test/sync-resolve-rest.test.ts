@@ -82,7 +82,7 @@ async function syncClassFor(fileId: string): Promise<string> {
   const body = (await res.json()) as { files: Array<{ file_id: string; sync_class: string }> };
   const entry = body.files.find((f) => f.file_id === fileId);
   assert.ok(entry, `expected ${fileId} in sync-status files, got ${JSON.stringify(body.files)}`);
-  return entry!.sync_class;
+  return entry.sync_class;
 }
 
 describe("POST /nodes/:id/files/:fileId/resolve", () => {

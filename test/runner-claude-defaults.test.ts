@@ -4,7 +4,8 @@
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import type { Options, Query } from "@anthropic-ai/claude-agent-sdk";
+import type { ModelInfo, ModelUsage, Options, Query, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import { noMessages, queryFrom, sdkMessage, type SdkMessageFixture } from "./helpers/sdk-fakes.js";
 import { claudeModelDefaultEffort, resolveClaudeDefaults } from "../apps/server/domain/runner/claude-defaults.js";
 import { createClaudeAdapter } from "../apps/server/domain/runner/adapters/claude.js";
 import type { RunnerModel } from "../apps/server/domain/runner/types.js";
@@ -257,8 +258,8 @@ describe("Claude adapter defaults()", () => {
     let closed = 0;
     const query = ((params: { prompt: unknown; options?: Options }) => {
       calls.push(params.options ?? {});
-      return { supportedModels: models, close: () => void closed++ } as unknown as Query;
-    }) as unknown as typeof import("@anthropic-ai/claude-agent-sdk").query;
+      return queryFrom(noMessages(), { supportedModels: models, close: () => void closed++ });
+    }) satisfies typeof import("@anthropic-ai/claude-agent-sdk").query;
     return { query, calls, closed: () => closed };
   }
 
@@ -314,13 +315,13 @@ describe("Claude adapter defaults()", () => {
     const query = ((params: { prompt: unknown; options?: Options }) => {
       calls.push(params.options ?? {});
       const resolvedModel = byDir[params.options?.env?.CLAUDE_CONFIG_DIR ?? ""];
-      return {
+      return queryFrom(noMessages(), {
         supportedModels: async () => [
           { value: "default", displayName: "Default", description: "", resolvedModel, supportsEffort: true, supportedEffortLevels: ["low", "medium", "high"] },
         ],
         close: () => undefined,
-      } as unknown as Query;
-    }) as unknown as typeof import("@anthropic-ai/claude-agent-sdk").query;
+      });
+    }) satisfies typeof import("@anthropic-ai/claude-agent-sdk").query;
     const adapter = createClaudeAdapter({ query, resolveExecutable: async () => null, readSettings: async () => null,
       readManagedSettings: async () => null });
     const a = await adapter.defaults?.({ model: null, instanceEnv: { CLAUDE_CONFIG_DIR: "/accountA" }, instanceDefaults: null });
@@ -339,7 +340,7 @@ describe("Claude adapter defaults()", () => {
     const query = (() => {
       calls++;
       throw new Error("spawn failed");
-    }) as unknown as typeof import("@anthropic-ai/claude-agent-sdk").query;
+    }) satisfies typeof import("@anthropic-ai/claude-agent-sdk").query;
     const adapter = createClaudeAdapter({ query, resolveExecutable: async () => null, readSettings: async () => null,
       readManagedSettings: async () => null });
     const input = { model: null, instanceEnv: {}, instanceDefaults: null };
@@ -381,7 +382,7 @@ describe("Claude adapter defaults()", () => {
   it("models() answers each account's own list once it has one", async () => {
     const byDir: Record<string, boolean> = { "/accountA": false, "/accountB": true };
     const query = ((params: { prompt: unknown; options?: Options }) =>
-      ({
+      queryFrom(noMessages(), {
         supportedModels: async () => [
           {
             value: "default",
@@ -393,7 +394,7 @@ describe("Claude adapter defaults()", () => {
           },
         ],
         close: () => undefined,
-      }) as unknown as Query) as unknown as typeof import("@anthropic-ai/claude-agent-sdk").query;
+      })) satisfies typeof import("@anthropic-ai/claude-agent-sdk").query;
     const adapter = createClaudeAdapter({
       query,
       resolveExecutable: async () => null,
@@ -425,26 +426,26 @@ describe("Claude adapter defaults()", () => {
   // CLI applied: the organization's default for the model.
   // The fake CLI's messages come in order, one emit() at a time; a hook
   // is answered at once, as the SDK answers a control request.
-  function runQuery(model: string, after: unknown[] = []) {
+  function runQuery(model: string, after: SdkMessageFixture[] = []) {
     let options: Options | undefined;
-    const queue: Array<{ msg: unknown; consumed: () => void }> = [];
+    const queue: Array<{ msg: SDKMessage; consumed: () => void }> = [];
     let wake: (() => void) | null = null;
     let finished = false;
-    const emit = (msg: unknown) =>
+    const emit = (msg: SdkMessageFixture) =>
       new Promise<void>((consumed) => {
-        queue.push({ msg, consumed });
+        queue.push({ msg: sdkMessage(msg), consumed });
         wake?.();
       });
     const finish = () => {
       finished = true;
       wake?.();
     };
-    const list = async () => [
+    const list = async (): Promise<ModelInfo[]> => [
       { value: "default", displayName: "Default", description: "", resolvedModel: "claude-opus-5-5", supportsEffort: true, supportedEffortLevels: ["low", "medium", "high"] },
     ];
     const query = ((params: { prompt: unknown; options?: Options }) => {
       options = params.options;
-      async function* gen(): AsyncGenerator<unknown, void> {
+      async function* gen(): AsyncGenerator<SDKMessage, void> {
         for (;;) {
           const next = queue.shift();
           if (next) {
@@ -457,16 +458,14 @@ describe("Claude adapter defaults()", () => {
           wake = null;
         }
       }
-      const it = gen() as unknown as Query;
-      Object.assign(it, {
+      return queryFrom(gen(), {
         supportedModels: list,
         mcpServerStatus: async () => [],
         setModel: async () => undefined,
         interrupt: async () => undefined,
         close: () => finish(),
       });
-      return it;
-    }) as unknown as typeof import("@anthropic-ai/claude-agent-sdk").query;
+    }) satisfies typeof import("@anthropic-ai/claude-agent-sdk").query;
     const initConsumed = (async () => {
       await emit({ type: "system", subtype: "init", session_id: "agent-1", model, tools: [], mcp_servers: [] });
       for (const msg of after) await emit(msg);
@@ -476,7 +475,10 @@ describe("Claude adapter defaults()", () => {
       assert.ok(stopHook, "a run registers a Stop hook");
       await stopHook({ hook_event_name: "Stop", effort: { level }, ...extra } as never, undefined, { signal: new AbortController().signal });
     };
-    const result = (subtype = "success", modelUsage: Record<string, unknown> = { [model]: {} }) =>
+    const result = (
+      subtype: "success" | "error_during_execution" = "success",
+      modelUsage: Record<string, Partial<ModelUsage>> = { [model]: {} },
+    ) =>
       emit({ type: "result", subtype, is_error: subtype !== "success", result: "", num_turns: 1, duration_ms: 0, session_id: "agent-1", uuid: "r-1", usage: {}, total_cost_usd: 0, modelUsage });
     // A turn's end: its Stop hook, then its result.
     const stop = async (level: string) => {
@@ -492,7 +494,7 @@ describe("Claude adapter defaults()", () => {
     session_id: "agent-1",
     uuid: "u-1",
     message: { id: "m1", role: "assistant", model: "claude-opus-5-5", content: [{ type: "tool_use", id: "t1", name: "Skill", input: { skill: "fast" } }], usage: {} },
-  };
+  } satisfies SdkMessageFixture;
 
   function runStart(effort: "low" | null, model: string | null = null, brief = "hi") {
     return {

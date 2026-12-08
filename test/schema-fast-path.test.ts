@@ -26,7 +26,7 @@ function counting(db: Client): { db: Client; calls: () => number; reset: () => v
       }
       return typeof v === "function" ? v.bind(t) : v;
     },
-  }) as Client;
+  });
   return { db: proxy, calls: () => n, reset: () => { n = 0; } };
 }
 
@@ -47,7 +47,7 @@ describe("ensureSchemaOn version fast path", () => {
     await ensureSchemaOn(c.db);
     // PRAGMA foreign_keys, the applied-migration read, and seedSoloUser.
     assert.equal(c.calls(), 3);
-    raw.close();
+    await raw.close();
   });
 
   it("still seeds the solo user on the fast path", async () => {
@@ -57,7 +57,7 @@ describe("ensureSchemaOn version fast path", () => {
     await ensureSchemaOn(raw);
     const r = await raw.execute("SELECT id FROM users");
     assert.equal(r.rows.length, 1);
-    raw.close();
+    await raw.close();
   });
 
   it("does NOT silently recreate a dropped object — that is what repair is for", async () => {
@@ -70,7 +70,7 @@ describe("ensureSchemaOn version fast path", () => {
 
     await repairSchemaOn(raw);
     assert.equal(await tableExists(raw, "tools"), true);
-    raw.close();
+    await raw.close();
   });
 
   it("honours PORTUNI_SCHEMA_REPAIR=1 as the env equivalent of repairSchemaOn", async () => {
@@ -86,7 +86,7 @@ describe("ensureSchemaOn version fast path", () => {
       else process.env.PORTUNI_SCHEMA_REPAIR = prev;
     }
     assert.equal(await tableExists(raw, "tools"), true);
-    raw.close();
+    await raw.close();
   });
 
   it("takes the full path when the migrations table is missing", async () => {
@@ -97,7 +97,7 @@ describe("ensureSchemaOn version fast path", () => {
     c.reset();
     await ensureSchemaOn(c.db);
     assert.ok(c.calls() > 50, `expected a full replay, got ${c.calls()} calls`);
-    raw.close();
+    await raw.close();
   });
 
   it("replays once after the DDL set changes, then settles back", async () => {
@@ -117,7 +117,7 @@ describe("ensureSchemaOn version fast path", () => {
 
     assert.ok(afterChange > 50, `expected a replay, got ${afterChange} calls`);
     assert.equal(nextBoot, 3);
-    raw.close();
+    await raw.close();
   });
 
   it("records exactly one DDL fingerprint row", async () => {
@@ -127,6 +127,6 @@ describe("ensureSchemaOn version fast path", () => {
     await repairSchemaOn(raw);
     const r = await raw.execute("SELECT id FROM migrations WHERE id LIKE 'ddl:%'");
     assert.equal(r.rows.length, 1);
-    raw.close();
+    await raw.close();
   });
 });

@@ -78,6 +78,6 @@ describe("removeLocalCopyAndState", () => {
     assert.equal(r.localRemoved, false);
     const state = await getFileState("F4");
     assert.ok(state, "file_state must survive a failed removal");
-    assert.equal(state!.last_synced_hash, "hash4");
+    assert.equal(state.last_synced_hash, "hash4");
   });
 });

@@ -26,7 +26,7 @@ function run(over: Partial<SyncRunResponse> = {}): SyncRunResponse {
     errors: [],
     skipped: [],
     ...over,
-  } as SyncRunResponse;
+  };
 }
 
 const { i18n } = createI18n({

@@ -277,7 +277,7 @@ describe("createFile concurrency", () => {
     const failed = results.filter((r) => r.status === "rejected");
     assert.equal(ok.length, 1);
     assert.equal(failed.length, 1);
-    const reason = (failed[0] as PromiseRejectedResult).reason;
+    const reason = (failed[0]).reason;
     assert.ok(reason instanceof FileContentError && reason.code === "EXISTS");
 
     const onDisk = await readFile(join(mirrorRoot, "wip", "race.md"), "utf8");

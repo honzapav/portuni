@@ -6,7 +6,7 @@
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { openTestDb } from "./helpers/db.js";
+import { openTestDb, unusedDbClient } from "./helpers/db.js";
 import { SessionScope } from "../apps/server/mcp/scope.js";
 import {
   parseHomeNodeIdFromUrl,
@@ -167,11 +167,7 @@ describe("autoSeedFromHome", () => {
     const auditFn = async () => {
       audits.push("called");
     };
-    const brokenDb = {
-      execute: async () => {
-        throw new Error("getaddrinfo ENOTFOUND turso.example.com");
-      },
-    } as unknown as Parameters<typeof autoSeedFromHome>[0]["db"];
+    const brokenDb = unusedDbClient(new Error("getaddrinfo ENOTFOUND turso.example.com"));
 
     await assert.rejects(
       autoSeedFromHome({ scope, homeNodeId: "HOME", db: brokenDb, auditFn }),

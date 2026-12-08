@@ -142,7 +142,7 @@ describe("deleteFile", () => {
     assert.equal(rr.rows.length, 0);
     const state = await getFileState(file_id);
     assert.ok(state, "file_state must survive a failed local removal");
-    assert.ok(state!.last_synced_hash, "synced baseline stays intact for a later tombstone match");
+    assert.ok(state.last_synced_hash, "synced baseline stays intact for a later tombstone match");
   });
 
   it("unregister_only keeps local + remote", async () => {

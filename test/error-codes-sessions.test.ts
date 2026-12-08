@@ -13,8 +13,8 @@
 
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { Readable, Writable } from "node:stream";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { capturingResponse, fakeRequest } from "./helpers/http-fakes.js";
 import type { AddressInfo } from "node:net";
 import WebSocket from "ws";
 import { authHeaders, useTestBearer } from "./helpers/auth.js";
@@ -29,10 +29,12 @@ import {
   SessionNotFoundError,
   type SessionRuntime,
 } from "../apps/server/domain/runner/session-runtime.js";
+import { unusedSessionRuntime } from "./helpers/fake-session-runtime.js";
 import { CentralHttpError, type CentralClient } from "../apps/server/domain/sync/central/client.js";
 import { isErrorCode } from "../apps/server/shared/error-codes.js";
 import type { RequestIdentity } from "../apps/server/auth/request-identity.js";
 import type { SessionRow } from "../apps/server/shared/types.js";
+import { unusedCentralClient } from "./helpers/fake-central.js";
 
 const identity: RequestIdentity = {
   userId: "U1",
@@ -56,27 +58,8 @@ function mockReqRes(
 ): { req: IncomingMessage; res: ServerResponse; captured: Captured } {
   const captured: Captured = { statusCode: 0, body: "" };
   const bodyStr = bodyJson === undefined ? "" : JSON.stringify(bodyJson);
-  const req = new Readable({
-    read() {
-      if (bodyStr) this.push(Buffer.from(bodyStr));
-      this.push(null);
-    },
-  }) as unknown as IncomingMessage;
-  req.method = method;
-  req.url = path;
-  req.headers = { "content-type": "application/json" };
-  const res = new Writable({
-    write(chunk: Buffer, _enc: string, cb: () => void) {
-      captured.body += chunk.toString();
-      cb();
-    },
-  }) as unknown as ServerResponse;
-  (res as unknown as { writeHead: (code: number) => void }).writeHead = (code: number) => {
-    captured.statusCode = code;
-  };
-  (res as unknown as { end: (data?: string) => void }).end = (data?: string) => {
-    if (data) captured.body += data;
-  };
+  const req = fakeRequest(method, path, { "content-type": "application/json" }, bodyStr);
+  const res = capturingResponse(req, captured);
   return { req, res, captured };
 }
 
@@ -88,12 +71,13 @@ function runElsewhere(): SessionHandoffError {
   );
 }
 
-const fakeRuntime = {
+const fakeRuntime: SessionRuntime = {
+  ...unusedSessionRuntime(),
   async handoff(): Promise<never> {
     throw runElsewhere();
   },
   subscribe: () => () => undefined,
-} as unknown as SessionRuntime;
+};
 
 describe("session refusals carry code and params (#531)", () => {
   before(() => {
@@ -152,12 +136,13 @@ describe("session refusals carry code and params (#531)", () => {
   });
 
   it("sync agent router: POST /sessions/:id/messages with no runner is 400 NO_RUNNER_AVAILABLE", async () => {
-    const noRunnerRuntime = {
+    const noRunnerRuntime: SessionRuntime = {
+      ...unusedSessionRuntime(),
       async sendMessage(): Promise<never> {
         throw new NoRunnerAvailableError("no runner is installed and logged in on this device");
       },
       subscribe: () => () => undefined,
-    } as unknown as SessionRuntime;
+    };
     const route = createAgentRouter({} as CentralClient, { sessionRuntime: noRunnerRuntime });
     const path = "/sessions/S1/messages";
     const { req, res, captured } = mockReqRes("POST", path, { text: "hi" });
@@ -290,7 +275,8 @@ describe("team workspace: central errors reach the agent router's response (#531
     if (savedRoot !== undefined) process.env.PORTUNI_WORKSPACE_ROOT = savedRoot;
   });
 
-  const fakeCentral = {
+  const fakeCentral: CentralClient = {
+    ...unusedCentralClient(),
     async putFileRaw(): Promise<never> {
       throw new CentralHttpError("file changed on the remote: wip/a.md", 409, "CONFLICT", "v2", { path: "wip/a.md" });
     },
@@ -301,7 +287,7 @@ describe("team workspace: central errors reach the agent router's response (#531
       if (fileId === "F-uncoded") throw new CentralHttpError("not found", 404);
       throw new CentralHttpError(`file ${fileId} not found`, 404, "FILE_NOT_FOUND", undefined, { fileId, nodeId });
     },
-  } as unknown as CentralClient;
+  };
   const route = createAgentRouter(fakeCentral, { sessionRuntime: fakeRuntime });
 
   async function call(method: string, path: string, body?: unknown): Promise<{ status: number; body: Record<string, unknown> }> {

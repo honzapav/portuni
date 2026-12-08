@@ -22,8 +22,7 @@
 
 import { describe, it, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { Readable, Writable } from "node:stream";
-import type { IncomingMessage, ServerResponse } from "node:http";
+import { capturingResponse, fakeRequest } from "./helpers/http-fakes.js";
 import { ulid } from "ulid";
 import { openTestDb } from "./helpers/db.js";
 import type { DbClient as Client } from "../apps/server/infra/db.js";
@@ -84,27 +83,13 @@ async function call(
   void db;
   const captured: Captured = { statusCode: 0, body: "" };
   const bodyStr = bodyJson !== undefined ? JSON.stringify(bodyJson) : "";
-  const req = new Readable({
-    read() {
-      if (bodyStr) this.push(Buffer.from(bodyStr));
-      this.push(null);
-    },
-  }) as unknown as IncomingMessage;
-  req.method = method;
-  req.url = pathWithQuery;
-  req.headers = bodyJson !== undefined ? { "content-type": "application/json" } : {};
-  const res = new Writable({
-    write(chunk: Buffer, _enc: string, cb: () => void) {
-      captured.body += chunk.toString();
-      cb();
-    },
-  }) as unknown as ServerResponse;
-  (res as unknown as { writeHead: (c: number) => void }).writeHead = (c) => {
-    captured.statusCode = c;
-  };
-  (res as unknown as { end: (d?: string) => void }).end = (d) => {
-    if (d) captured.body += d;
-  };
+  const req = fakeRequest(
+    method,
+    pathWithQuery,
+    bodyJson !== undefined ? { "content-type": "application/json" } : {},
+    bodyStr,
+  );
+  const res = capturingResponse(req, captured);
   await routeApiRequest(req, res, new URL(`http://localhost${pathWithQuery}`), central());
   return captured;
 }

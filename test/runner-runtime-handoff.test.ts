@@ -535,8 +535,8 @@ describe("session runtime: startFromHandoff (#460 Navázat na handoff)", () => {
     const started = getRunStart();
     assert.equal(started?.runId, run.id);
     assert.equal(started?.brief, null);
-    assert.ok(started!.orientation.includes(fileContent), "the file's content is the new run's orientation");
-    assert.match(started!.orientation, /Continuing from a handoff/);
+    assert.ok(started.orientation.includes(fileContent), "the file's content is the new run's orientation");
+    assert.match(started.orientation, /Continuing from a handoff/);
 
     // No events are imported: the transcript starts here.
     const newEvents = await content.listEvents(session.id);
@@ -647,7 +647,7 @@ describe("session runtime: continueSession on a closed or archived thread", () =
     assert.equal(old?.state, "closed");
     assert.equal(old?.closed_at, closed?.closed_at, "the close is not redone");
     assert.equal(old?.handoff_path, `wip/sessions/${session.id}-handoff.md`);
-    const file = await readFile(join(mirrorRoot, old!.handoff_path!), "utf8");
+    const file = await readFile(join(mirrorRoot, old.handoff_path), "utf8");
     assert.match(file, /the old task/);
     // Nothing is announced on the old thread: no closed -> closed event.
     assert.deepEqual(
@@ -704,7 +704,7 @@ describe("session runtime: continueSession on a closed or archived thread", () =
     assert.match(adapter.getLastRunStart()?.orientation ?? "", /Rozepsaný business case/);
     const old = await store.getSession(created.id);
     assert.equal(old?.state, "closed");
-    assert.match(await readFile(join(mirrorRoot, old!.handoff_path!), "utf8"), /Rozepsaný business case/);
+    assert.match(await readFile(join(mirrorRoot, old.handoff_path!), "utf8"), /Rozepsaný business case/);
     await runtime.closeSession(next.id);
   });
 

@@ -108,11 +108,11 @@ test("a client disconnecting on its own suspends its session, with no summary (#
   // whatever reason, the idle GC is the backstop that must still catch it.
   const suspended = await waitFor(async () => {
     const rows = await listSessions(db);
-    return rows.find((s) => s.id === created!.id)?.state === "suspended";
+    return rows.find((s) => s.id === created.id)?.state === "suspended";
   }, 5000);
   assert.ok(suspended, "the session must reach 'suspended', not 'closed'");
 
-  assert.equal((await content.getContent(created!.id))?.handoff_inline ?? null, null, "a suspend writes no summary");
+  assert.equal((await content.getContent(created.id))?.handoff_inline ?? null, null, "a suspend writes no summary");
 });
 
 test("the transport's own idle GC suspends a stale session, with no summary (#497)", async (t) => {
@@ -132,11 +132,11 @@ test("the transport's own idle GC suspends a stale session, with no summary (#49
 
   const suspended = await waitFor(async () => {
     const rows = await listSessions(db);
-    return rows.find((s) => s.id === created!.id)?.state === "suspended";
+    return rows.find((s) => s.id === created.id)?.state === "suspended";
   }, 5000);
   assert.ok(suspended, "the idle GC must suspend the session, not leave it running forever");
 
-  assert.equal((await content.getContent(created!.id))?.handoff_inline ?? null, null, "a suspend writes no summary");
+  assert.equal((await content.getContent(created.id))?.handoff_inline ?? null, null, "a suspend writes no summary");
 });
 
 // #487: the same two close paths on a thread the RUNNER drives -- its agent

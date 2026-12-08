@@ -452,7 +452,7 @@ describe("enrichGetNodeResult", () => {
       ],
     };
     const out = await enrichGetNodeResult(fake, "U1", result);
-    const node = JSON.parse(out.content[0].text as string);
+    const node = JSON.parse(out.content[0].text);
     assert.equal(node.local_mirror.local_path, mirrorRoot);
     assert.equal(typeof node.local_mirror.registered_at, "string");
   });
@@ -465,7 +465,7 @@ describe("enrichGetNodeResult", () => {
       ],
     };
     const out = await enrichGetNodeResult(fake, "U1", result);
-    const node = JSON.parse(out.content[0].text as string);
+    const node = JSON.parse(out.content[0].text);
     assert.equal(node.local_mirror, null);
   });
 
@@ -484,7 +484,7 @@ describe("enrichGetNodeResult", () => {
       ],
     };
     const out = await enrichGetNodeResult(fake, "U1", result);
-    const node = JSON.parse(out.content[0].text as string);
+    const node = JSON.parse(out.content[0].text);
     assert.equal(node.local_mirror.local_path, "/pre/existing");
   });
 
@@ -505,7 +505,7 @@ describe("enrichGetNodeResult", () => {
       ],
     };
     const out = await enrichGetNodeResult(fake, "U1", result);
-    const node = JSON.parse(out.content[0].text as string);
+    const node = JSON.parse(out.content[0].text);
     assert.equal(node.files[0].local_path, join(mirrorRoot, "wip", "a.md"));
     assert.equal(node.readable_path, mirrorRoot);
   });
@@ -519,7 +519,7 @@ describe("enrichGetNodeResult", () => {
       ],
     };
     const out = await enrichGetNodeResult(fake, "U1", result);
-    const node = JSON.parse(out.content[0].text as string);
+    const node = JSON.parse(out.content[0].text);
     assert.equal(node.readable_path, mirrorRoot);
   });
 
@@ -531,7 +531,7 @@ describe("enrichGetNodeResult", () => {
       ],
     };
     const out = await enrichGetNodeResult(fake, "U1", result);
-    const node = JSON.parse(out.content[0].text as string);
+    const node = JSON.parse(out.content[0].text);
     assert.equal(node.readable_path, null);
   });
 
@@ -568,7 +568,7 @@ describe("enrichGetContextResult", () => {
       ],
     };
     const out = await enrichGetContextResult("U1", result);
-    const payload = JSON.parse(out.content[0].text as string);
+    const payload = JSON.parse(out.content[0].text);
     assert.equal(payload[0].local_path, mirrorRoot);
     assert.equal(payload[1].local_path, mirrorRoot);
     // Different id, no local mirror on this device -> stays null.
@@ -594,7 +594,7 @@ describe("enrichGetContextResult", () => {
       ],
     };
     const out = await enrichGetContextResult("U1", result);
-    const flat = JSON.parse(out.content[0].text as string);
+    const flat = JSON.parse(out.content[0].text);
     const payload = { connected: [flat[1]] };
     // No sandbox/projection layer narrows this anymore (#346): the real
     // mirror path is reported directly.
@@ -639,7 +639,7 @@ describe("proxied disk mutations (GH #78)", () => {
     await applyLocalAfterProxiedMutation(
       fake,
       "U1",
-      snapshot!,
+      snapshot,
       JSON.stringify({ file_id: fileId, mode: "complete", deleted_at: "now", status: "ok" }),
     );
     await assert.rejects(() => readFile(abs));
@@ -668,7 +668,7 @@ describe("proxied disk mutations (GH #78)", () => {
     await applyLocalAfterProxiedMutation(
       fake,
       "U1",
-      snapshot!,
+      snapshot,
       JSON.stringify({
         type: "applied",
         mode: "complete",
@@ -755,7 +755,7 @@ describe("proxied disk mutations (GH #78)", () => {
               not_found: [],
               remaining: 0,
             };
-      const out = await applyLocalAfterProxiedMutation(fake, "U1", snapshot!, JSON.stringify(result));
+      const out = await applyLocalAfterProxiedMutation(fake, "U1", snapshot, JSON.stringify(result));
       assert.equal(out, null, "central's payload passes through unchanged");
       if (c.localKept) assert.equal(await readFile(abs, "utf8"), "obsah");
       else await assert.rejects(() => readFile(abs));
@@ -789,7 +789,7 @@ describe("proxied disk mutations (GH #78)", () => {
     const out = await applyLocalAfterProxiedMutation(
       fake,
       "U1",
-      snapshot!,
+      snapshot,
       JSON.stringify({
         type: "applied",
         mode: "complete",
@@ -804,7 +804,7 @@ describe("proxied disk mutations (GH #78)", () => {
       }),
     );
     assert.ok(out, "the payload is rewritten");
-    const payload = JSON.parse(out!) as {
+    const payload = JSON.parse(out) as {
       deleted: number;
       failed: number;
       files: Array<{ file_id: string; status: string; error?: string }>;
@@ -864,7 +864,7 @@ describe("proxied disk mutations (GH #78)", () => {
     await applyLocalAfterProxiedMutation(
       fake,
       "U1",
-      snapshot!,
+      snapshot,
       JSON.stringify({
         status: "ok",
         file_id: fileId,
@@ -900,7 +900,7 @@ describe("proxied disk mutations (GH #78)", () => {
     };
     const out = await applyLocalAfterProxiedMutation(fake, "U1", snapshot!, JSON.stringify(central));
     assert.ok(out, "expected a rewritten result text");
-    const parsed = JSON.parse(out!);
+    const parsed = JSON.parse(out);
     assert.equal(parsed.detail.remote_done, true);
     assert.equal(parsed.detail.local_done, true);
     assert.equal(parsed.new_local_path, join(mirrorRoot, "outputs", "a.md"));
@@ -975,7 +975,7 @@ describe("proxied disk mutations (GH #78)", () => {
     await applyLocalAfterProxiedMutation(
       fake,
       "U1",
-      snapshot!,
+      snapshot,
       JSON.stringify({
         type: "applied",
         renamed: 2,
@@ -1029,7 +1029,7 @@ describe("proxied disk mutations (GH #78)", () => {
       }),
     );
     assert.ok(out, "must rewrite the result instead of letting the caller swallow it to null");
-    const parsed = JSON.parse(out!);
+    const parsed = JSON.parse(out);
     assert.equal(parsed.status, "repair_needed");
     assert.ok(parsed.repair_hint && parsed.repair_hint.length > 0);
     assert.equal(parsed.detail.local_done, false);
@@ -1082,7 +1082,7 @@ describe("proxied disk mutations (GH #78)", () => {
     // committed on central, so it must not be silently reported as if it
     // fully succeeded, but a.md's real success must not be lost either.
     assert.ok(out, "must rewrite the result, not let the whole batch fall through unmodified");
-    const parsed = JSON.parse(out!);
+    const parsed = JSON.parse(out);
     assert.equal(parsed.renamed, 1);
     assert.equal(parsed.failed, 1);
     const fileB = parsed.files.find((f: { file_id: string }) => f.file_id === "F2");
@@ -1111,7 +1111,7 @@ describe("proxied portuni_snapshot", () => {
       JSON.stringify(central),
     );
     assert.ok(out);
-    const payload = JSON.parse(out!);
+    const payload = JSON.parse(out);
     assert.equal(payload.file_id, fileId);
     assert.equal(payload.remote_path, central.remote_path);
     assert.equal(payload.local_path, join(mirrorRoot, "wip", "spec.pdf"));

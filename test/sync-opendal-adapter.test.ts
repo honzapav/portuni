@@ -20,7 +20,7 @@ describe("opendal-adapter (memory backend)", () => {
     assert.equal(ref.path, "file.txt");
     assert.equal(ref.size, buf.length);
     assert.ok(ref.hash, "put returns sha256 hash");
-    assert.equal(ref.hash!.length, 64);
+    assert.equal(ref.hash.length, 64);
     const got = await a.get("file.txt");
     assert.equal(got.toString("utf8"), "hello world");
   });

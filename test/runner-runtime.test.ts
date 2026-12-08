@@ -301,8 +301,8 @@ describe("session runtime: auto-summary on a non-close run end (#378)", () => {
     const events = await content.listEvents(session.id);
     const error = events.find((e) => e.kind === "error");
     assert.ok(error, "the provider message must be in the transcript");
-    assert.equal(JSON.parse(error!.payload).class, "provider");
-    assert.match(JSON.parse(error!.payload).message, /spend limit/);
+    assert.equal(JSON.parse(error.payload).class, "provider");
+    assert.match(JSON.parse(error.payload).message, /spend limit/);
     assert.equal(events.some((e) => e.kind === "handoff"), false, "no handoff event (#497)");
   });
 
@@ -367,7 +367,7 @@ describe("session runtime: resume by writing (#378)", () => {
     const events = await content.listEvents(session.id);
     const secondRunStarted = events.find((e) => e.run_id === runs[1].id && e.kind === "run_started");
     assert.ok(secondRunStarted);
-    assert.equal(JSON.parse(secondRunStarted!.payload).resume, "handoff");
+    assert.equal(JSON.parse(secondRunStarted.payload).resume, "handoff");
     assert.ok(
       events.some((e) => e.run_id === runs[1].id && e.kind === "user_message" && JSON.parse(e.payload).text === "keep going"),
     );
@@ -554,11 +554,11 @@ describe("session runtime: resume by writing (#378)", () => {
     await runtime.sendMessage(session.id, "keep going");
 
     assert.ok(capturedOrientation);
-    assert.match(capturedOrientation!, /Handoff \(the previous conversation was not resumed\)/);
-    assert.match(capturedOrientation!, /## Conversation/); // the transcript, not the first-line preview
+    assert.match(capturedOrientation, /Handoff \(the previous conversation was not resumed\)/);
+    assert.match(capturedOrientation, /## Conversation/); // the transcript, not the first-line preview
     // Built from this device's transcript at resume: the first run's brief,
     // every line of it.
-    assert.ok(capturedOrientation!.includes(`**User:**\n${brief}`), "the whole message survives");
+    assert.ok(capturedOrientation.includes(`**User:**\n${brief}`), "the whole message survives");
     assert.equal((await content.getContent(session.id))?.handoff_inline ?? null, null, "and nothing is stored");
     // The chat learns the agent continued from a handoff, not the live
     // conversation: the new run's run_started says so, and that is the
@@ -948,7 +948,7 @@ describe("session runtime: subscribers vs. store", () => {
 
     const received: Array<{ kind?: string; type?: string }> = [];
     const unsubscribe = runtime.subscribe("*", (_sessionId, event) => {
-      received.push(event as { kind?: string; type?: string });
+      received.push(event);
     });
 
     const { session } = await runtime.startTask({ userId: "U1", nodeId, brief: "x", runner: "fake" });

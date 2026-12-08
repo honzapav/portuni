@@ -25,6 +25,7 @@ import {
 import { isRunEndedError } from "../apps/server/domain/runner/types.js";
 import type { CanonicalEvent, DeltaFrame, RunStart } from "../apps/server/domain/runner/types.js";
 import type { Options, PermissionResult, Query, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import { queryFrom, sdkMessage } from "./helpers/sdk-fakes.js";
 
 function makeRunStart(overrides: Partial<RunStart> = {}): RunStart {
   return {
@@ -43,6 +44,27 @@ function makeRunStart(overrides: Partial<RunStart> = {}): RunStart {
     effort: null,
     ...overrides,
   };
+}
+
+// The canonical events of one kind, typed as that kind.
+function isEventOfKind<K extends CanonicalEvent["kind"]>(
+  kind: K,
+): (e: CanonicalEvent | DeltaFrame) => e is Extract<CanonicalEvent, { kind: K }> {
+  return (e): e is Extract<CanonicalEvent, { kind: K }> => "kind" in e && e.kind === kind;
+}
+
+function eventsOfKind<K extends CanonicalEvent["kind"]>(
+  events: readonly (CanonicalEvent | DeltaFrame)[],
+  kind: K,
+): Extract<CanonicalEvent, { kind: K }>[] {
+  return events.filter(isEventOfKind(kind));
+}
+
+function firstEventOfKind<K extends CanonicalEvent["kind"]>(
+  events: readonly (CanonicalEvent | DeltaFrame)[],
+  kind: K,
+): Extract<CanonicalEvent, { kind: K }> | undefined {
+  return events.find(isEventOfKind(kind));
 }
 
 // A fake `query()`: yields the given script as an async generator and
@@ -110,29 +132,21 @@ function makeFakeQuery(
         });
       }
     }
-    const iterator = gen() as unknown as Query;
-    (iterator as unknown as { interrupt: () => Promise<undefined> }).interrupt = async () => {
-      interruptCalls.push(1);
-      opts.onInterrupt?.();
-      return undefined;
-    };
-    (iterator as unknown as { setModel: (model?: string) => Promise<undefined> }).setModel = async (
-      model?: string,
-    ) => {
-      setModelCalls.push(model);
-      return undefined;
-    };
-    (iterator as unknown as { supportedModels: Query["supportedModels"] }).supportedModels =
-      opts.supportedModels ?? (async () => []);
-    (iterator as unknown as { mcpServerStatus: Query["mcpServerStatus"] }).mcpServerStatus =
-      opts.mcpServerStatus ?? (async () => []);
-    (iterator as unknown as { toggleMcpServer: Query["toggleMcpServer"] }).toggleMcpServer = async (
-      name: string,
-      enabled: boolean,
-    ) => {
-      toggleCalls.push([name, enabled]);
-    };
-    return iterator;
+    return queryFrom(gen(), {
+      interrupt: async () => {
+        interruptCalls.push(1);
+        opts.onInterrupt?.();
+        return undefined;
+      },
+      setModel: async (model?: string) => {
+        setModelCalls.push(model);
+      },
+      supportedModels: opts.supportedModels ?? (async () => []),
+      mcpServerStatus: opts.mcpServerStatus ?? (async () => []),
+      toggleMcpServer: async (name: string, enabled: boolean) => {
+        toggleCalls.push([name, enabled]);
+      },
+    });
   }) as CreateClaudeAdapterDeps["query"];
   return {
     query: fakeQuery,
@@ -163,21 +177,23 @@ function flushMicrotasks(): Promise<void> {
 const FAKE_CLAUDE = "/fake/bin/claude";
 const resolveFake = async () => FAKE_CLAUDE;
 
+// Only the (cmd, args, opts, callback) form the adapter calls is faked; the
+// dep is typed as the whole overloaded execFile.
 function fakeExec(
   responses: Record<string, { err?: Error; stdout?: string; stderr?: string }>,
   seen: string[] = [],
 ): CreateClaudeAdapterDeps["exec"] {
-  return ((
+  return (
     cmd: string,
     args: readonly string[],
     _opts: unknown,
     cb: (err: Error | null, stdout: string, stderr: string) => void,
-  ) => {
+  ): void => {
     seen.push(cmd);
     const key = args.join(" ");
     const r = responses[key] ?? { err: new Error("unexpected args") };
     cb(r.err ?? null, r.stdout ?? "", r.stderr ?? "");
-  }) as unknown as CreateClaudeAdapterDeps["exec"];
+  };
 }
 
 describe("categorizeTool / toolTitle", () => {
@@ -201,7 +217,7 @@ describe("categorizeTool / toolTitle", () => {
 describe("Claude adapter: message translation", () => {
   it("system/init sets agentSessionId without emitting a canonical event", async () => {
     const script: SDKMessage[] = [
-      {
+      sdkMessage({
         type: "system",
         subtype: "init",
         apiKeySource: "none",
@@ -217,7 +233,7 @@ describe("Claude adapter: message translation", () => {
         plugins: [],
         uuid: "u1",
         session_id: "agent-sess-1",
-      } as unknown as SDKMessage,
+      }),
     ];
     const { query } = makeFakeQuery(script);
     const events: (CanonicalEvent | DeltaFrame)[] = [];
@@ -230,7 +246,7 @@ describe("Claude adapter: message translation", () => {
 
   it("translates assistant text and tool_use blocks, then the matching tool_result", async () => {
     const script: SDKMessage[] = [
-      {
+      sdkMessage({
         type: "assistant",
         message: {
           content: [
@@ -241,14 +257,14 @@ describe("Claude adapter: message translation", () => {
         parent_tool_use_id: null,
         uuid: "u1",
         session_id: "s1",
-      } as unknown as SDKMessage,
-      {
+      }),
+      sdkMessage({
         type: "user",
         message: {
           content: [{ type: "tool_result", tool_use_id: "tu1", is_error: false, content: "file1\nfile2" }],
         },
         parent_tool_use_id: null,
-      } as unknown as SDKMessage,
+      }),
     ];
     const { query } = makeFakeQuery(script);
     const events: (CanonicalEvent | DeltaFrame)[] = [];
@@ -272,7 +288,7 @@ describe("Claude adapter: message translation", () => {
 
   it("translates a thinking block into one reasoning event, batched not per-delta", async () => {
     const script: SDKMessage[] = [
-      {
+      sdkMessage({
         type: "assistant",
         message: {
           content: [
@@ -283,7 +299,7 @@ describe("Claude adapter: message translation", () => {
         parent_tool_use_id: null,
         uuid: "u1",
         session_id: "s1",
-      } as unknown as SDKMessage,
+      }),
     ];
     const { query } = makeFakeQuery(script);
     const events: (CanonicalEvent | DeltaFrame)[] = [];
@@ -300,16 +316,16 @@ describe("Claude adapter: message translation", () => {
 
   it("a failed tool_result translates to a failed tool_call and no file_change", async () => {
     const script: SDKMessage[] = [
-      {
+      sdkMessage({
         type: "assistant",
         message: { content: [{ type: "tool_use", id: "tu1", name: "Write", input: { file_path: "x.md" } }] },
         parent_tool_use_id: null,
-      } as unknown as SDKMessage,
-      {
+      }),
+      sdkMessage({
         type: "user",
         message: { content: [{ type: "tool_result", tool_use_id: "tu1", is_error: true, content: "boom" }] },
         parent_tool_use_id: null,
-      } as unknown as SDKMessage,
+      }),
     ];
     const { query } = makeFakeQuery(script);
     const events: (CanonicalEvent | DeltaFrame)[] = [];
@@ -330,7 +346,7 @@ describe("Claude adapter: message translation", () => {
       const newPath = join(dir, "new.md");
 
       const script: SDKMessage[] = [
-        {
+        sdkMessage({
           type: "assistant",
           message: {
             content: [
@@ -339,8 +355,8 @@ describe("Claude adapter: message translation", () => {
             ],
           },
           parent_tool_use_id: null,
-        } as unknown as SDKMessage,
-        {
+        }),
+        sdkMessage({
           type: "user",
           message: {
             content: [
@@ -349,7 +365,7 @@ describe("Claude adapter: message translation", () => {
             ],
           },
           parent_tool_use_id: null,
-        } as unknown as SDKMessage,
+        }),
       ];
       const { query } = makeFakeQuery(script);
       const events: (CanonicalEvent | DeltaFrame)[] = [];
@@ -357,10 +373,7 @@ describe("Claude adapter: message translation", () => {
       const handle = await adapter.start(makeRunStart({ cwd: dir }), (e) => events.push(e));
       await handle.close();
 
-      const fileChanges = events.filter((e) => "kind" in e && e.kind === "file_change") as Extract<
-        CanonicalEvent,
-        { kind: "file_change" }
-      >[];
+      const fileChanges = eventsOfKind(events, "file_change");
       assert.equal(fileChanges.length, 2);
       assert.deepEqual(
         fileChanges.map((f) => [f.payload.path, f.payload.op]).sort(),
@@ -376,20 +389,20 @@ describe("Claude adapter: message translation", () => {
 
   it("stream_event text deltas become DeltaFrames", async () => {
     const script: SDKMessage[] = [
-      {
+      sdkMessage({
         type: "stream_event",
         event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "hel" } },
         parent_tool_use_id: null,
         uuid: "u1",
         session_id: "s1",
-      } as unknown as SDKMessage,
-      {
+      }),
+      sdkMessage({
         type: "stream_event",
         event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "lo" } },
         parent_tool_use_id: null,
         uuid: "u2",
         session_id: "s1",
-      } as unknown as SDKMessage,
+      }),
     ];
     const { query } = makeFakeQuery(script);
     const events: (CanonicalEvent | DeltaFrame)[] = [];
@@ -405,21 +418,21 @@ describe("Claude adapter: message translation", () => {
 
   it("stream_event thinking deltas become reasoning DeltaFrames, then exactly one reasoning event", async () => {
     const script: SDKMessage[] = [
-      {
+      sdkMessage({
         type: "stream_event",
         event: { type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "Let me " } },
         parent_tool_use_id: null,
         uuid: "u1",
         session_id: "s1",
-      } as unknown as SDKMessage,
-      {
+      }),
+      sdkMessage({
         type: "stream_event",
         event: { type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "consider this." } },
         parent_tool_use_id: null,
         uuid: "u2",
         session_id: "s1",
-      } as unknown as SDKMessage,
-      {
+      }),
+      sdkMessage({
         type: "assistant",
         message: {
           content: [
@@ -430,7 +443,7 @@ describe("Claude adapter: message translation", () => {
         parent_tool_use_id: null,
         uuid: "u3",
         session_id: "s1",
-      } as unknown as SDKMessage,
+      }),
     ];
     const { query } = makeFakeQuery(script);
     const events: (CanonicalEvent | DeltaFrame)[] = [];
@@ -450,7 +463,7 @@ describe("Claude adapter: message translation", () => {
       ],
     );
 
-    const reasoningEvents = events.filter((e) => "kind" in e && e.kind === "reasoning") as Extract<CanonicalEvent, { kind: "reasoning" }>[];
+    const reasoningEvents = eventsOfKind(events, "reasoning");
     assert.equal(reasoningEvents.length, 1, "the batched reasoning event must not be duplicated by the deltas");
     assert.equal(reasoningEvents[0].payload.duration_ms, 1_500, "first delta to the batched block");
   });
@@ -460,7 +473,7 @@ describe("Claude adapter: message translation", () => {
   // shows the size after compaction.
   function compactScript(trigger: "manual" | "auto", postTokens: number | undefined): SDKMessage[] {
     return [
-      {
+      sdkMessage({
         type: "assistant",
         message: {
           role: "assistant",
@@ -471,15 +484,15 @@ describe("Claude adapter: message translation", () => {
         parent_tool_use_id: null,
         uuid: "a1",
         session_id: "s1",
-      } as unknown as SDKMessage,
-      {
+      }),
+      sdkMessage({
         type: "system",
         subtype: "compact_boundary",
         compact_metadata: { trigger, pre_tokens: 150_010, ...(postTokens !== undefined ? { post_tokens: postTokens } : {}) },
         uuid: "u1",
         session_id: "s1",
-      } as unknown as SDKMessage,
-      {
+      }),
+      sdkMessage({
         type: "result",
         subtype: "success",
         is_error: false,
@@ -494,7 +507,7 @@ describe("Claude adapter: message translation", () => {
         duration_api_ms: 1,
         uuid: "u2",
         session_id: "s1",
-      } as unknown as SDKMessage,
+      }),
     ];
   }
 
@@ -509,7 +522,7 @@ describe("Claude adapter: message translation", () => {
     if (hookTrigger !== null) {
       const hook = fake.options()?.hooks?.PreCompact?.[0]?.hooks?.[0];
       assert.ok(hook, "PreCompact hook must be registered");
-      await hook!(
+      await hook(
         { hook_event_name: "PreCompact", trigger: hookTrigger, custom_instructions: null, session_id: "s1", transcript_path: "", cwd: "/tmp" } as never,
         undefined,
         { signal: new AbortController().signal },
@@ -560,7 +573,7 @@ describe("Claude adapter: message translation", () => {
   // working" forever. A failed result ends the run instead (below).
   it("a successful result emits turn_ended for the run, a failed one does not", async () => {
     const success: SDKMessage[] = [
-      {
+      sdkMessage({
         type: "result",
         subtype: "success",
         is_error: false,
@@ -573,7 +586,7 @@ describe("Claude adapter: message translation", () => {
         duration_api_ms: 1,
         uuid: "u1",
         session_id: "s1",
-      } as unknown as SDKMessage,
+      }),
     ];
     {
       const { query } = makeFakeQuery(success);
@@ -584,13 +597,15 @@ describe("Claude adapter: message translation", () => {
       assert.equal(ends.length, 1);
       // #490: the run's brief is its first message, and this turn answered
       // it -- one message, the SDK's own one-result-per-turn default.
-      assert.deepEqual((ends[0] as Extract<CanonicalEvent, { kind: "turn_ended" }>).payload, {
+      assert.deepEqual((ends[0]).payload, {
         run_id: "R1",
         consumed_messages: 1,
       });
     }
     {
-      const failed = [{ ...(success[0] as object), is_error: true, result: "Not logged in" }] as unknown as SDKMessage[];
+      const base = success[0];
+      assert.ok(base.type === "result" && base.subtype === "success");
+      const failed: SDKMessage[] = [{ ...base, is_error: true, result: "Not logged in" }];
       const { query } = makeFakeQuery(failed);
       const events: (CanonicalEvent | DeltaFrame)[] = [];
       const handle = await createClaudeAdapter({ query }).start(makeRunStart(), (e) => events.push(e));
@@ -603,7 +618,7 @@ describe("Claude adapter: message translation", () => {
   // result; the window is unknown until the first result names it.
   it("emits context_usage after every assistant message and every result; max_tokens is null before the first result", async () => {
     const script: SDKMessage[] = [
-      {
+      sdkMessage({
         type: "assistant",
         message: {
           role: "assistant",
@@ -614,8 +629,8 @@ describe("Claude adapter: message translation", () => {
         parent_tool_use_id: null,
         uuid: "a1",
         session_id: "s1",
-      } as unknown as SDKMessage,
-      {
+      }),
+      sdkMessage({
         type: "result",
         subtype: "success",
         is_error: false,
@@ -630,7 +645,7 @@ describe("Claude adapter: message translation", () => {
         duration_api_ms: 1,
         uuid: "u1",
         session_id: "s1",
-      } as unknown as SDKMessage,
+      }),
     ];
     const { query } = makeFakeQuery(script);
     const events: (CanonicalEvent | DeltaFrame)[] = [];
@@ -660,7 +675,7 @@ describe("Claude adapter: message translation", () => {
   // size and the turn's output are read from it.
   it("the result's turn total never becomes the context's content", async () => {
     const script: SDKMessage[] = [
-      {
+      sdkMessage({
         type: "assistant",
         message: {
           role: "assistant",
@@ -671,8 +686,8 @@ describe("Claude adapter: message translation", () => {
         parent_tool_use_id: null,
         uuid: "a1",
         session_id: "s1",
-      } as unknown as SDKMessage,
-      {
+      }),
+      sdkMessage({
         type: "result",
         subtype: "success",
         is_error: false,
@@ -687,7 +702,7 @@ describe("Claude adapter: message translation", () => {
         duration_api_ms: 1,
         uuid: "u1",
         session_id: "s1",
-      } as unknown as SDKMessage,
+      }),
     ];
     const { query } = makeFakeQuery(script);
     const events: (CanonicalEvent | DeltaFrame)[] = [];
@@ -714,7 +729,7 @@ describe("Claude adapter: message translation", () => {
   it("a subagent's frames stay out of the transcript, the model and the context ring; its tool calls nest under the Task call", async () => {
     const sub = { parent_tool_use_id: "task-1", session_id: "s1" };
     const script: SDKMessage[] = [
-      {
+      sdkMessage({
         type: "assistant",
         message: {
           role: "assistant",
@@ -725,20 +740,20 @@ describe("Claude adapter: message translation", () => {
         parent_tool_use_id: null,
         uuid: "a1",
         session_id: "s1",
-      } as unknown as SDKMessage,
-      {
+      }),
+      sdkMessage({
         type: "stream_event",
         event: { type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "sub hmm" } },
         uuid: "se1",
         ...sub,
-      } as unknown as SDKMessage,
-      {
+      }),
+      sdkMessage({
         type: "stream_event",
         event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "sub te" } },
         uuid: "se2",
         ...sub,
-      } as unknown as SDKMessage,
-      {
+      }),
+      sdkMessage({
         type: "assistant",
         message: {
           role: "assistant",
@@ -752,21 +767,21 @@ describe("Claude adapter: message translation", () => {
         },
         uuid: "a2",
         ...sub,
-      } as unknown as SDKMessage,
-      {
+      }),
+      sdkMessage({
         type: "user",
         message: { role: "user", content: [{ type: "tool_result", tool_use_id: "sub-w", content: "ok" }] },
         uuid: "u2",
         ...sub,
-      } as unknown as SDKMessage,
-      {
+      }),
+      sdkMessage({
         type: "user",
         message: { role: "user", content: [{ type: "tool_result", tool_use_id: "task-1", content: "hotovo" }] },
         parent_tool_use_id: null,
         uuid: "u3",
         session_id: "s1",
-      } as unknown as SDKMessage,
-      {
+      }),
+      sdkMessage({
         type: "assistant",
         message: {
           role: "assistant",
@@ -777,8 +792,8 @@ describe("Claude adapter: message translation", () => {
         parent_tool_use_id: null,
         uuid: "a3",
         session_id: "s1",
-      } as unknown as SDKMessage,
-      {
+      }),
+      sdkMessage({
         type: "result",
         subtype: "success",
         is_error: false,
@@ -796,7 +811,7 @@ describe("Claude adapter: message translation", () => {
         duration_api_ms: 1,
         uuid: "r1",
         session_id: "s1",
-      } as unknown as SDKMessage,
+      }),
     ];
     const { query } = makeFakeQuery(script);
     const events: (CanonicalEvent | DeltaFrame)[] = [];
@@ -827,7 +842,7 @@ describe("Claude adapter: message translation", () => {
 
   it("a result message's usage/cost folds into the run_ended event", async () => {
     const script: SDKMessage[] = [
-      {
+      sdkMessage({
         type: "result",
         subtype: "success",
         is_error: false,
@@ -842,17 +857,14 @@ describe("Claude adapter: message translation", () => {
         duration_api_ms: 1,
         uuid: "u1",
         session_id: "s1",
-      } as unknown as SDKMessage,
+      }),
     ];
     const { query } = makeFakeQuery(script);
     const events: (CanonicalEvent | DeltaFrame)[] = [];
     const adapter = createClaudeAdapter({ query });
     const handle = await adapter.start(makeRunStart(), (e) => events.push(e));
     await handle.close();
-    const ended = events.find((e) => "kind" in e && e.kind === "run_ended") as Extract<
-      CanonicalEvent,
-      { kind: "run_ended" }
-    >;
+    const ended = firstEventOfKind(events, "run_ended");
     assert.ok(ended);
     assert.deepEqual(ended.payload.usage, {
       usage: { input_tokens: 10, output_tokens: 20 },
@@ -882,7 +894,7 @@ describe("Claude adapter: a provider limit/error ends the run (#411)", () => {
   }
 
   function resultMessage(overrides: Record<string, unknown>): SDKMessage {
-    return {
+    return sdkMessage({
       type: "result",
       subtype: "success",
       is_error: false,
@@ -897,14 +909,11 @@ describe("Claude adapter: a provider limit/error ends the run (#411)", () => {
       uuid: "u1",
       session_id: "s1",
       ...overrides,
-    } as unknown as SDKMessage;
+    });
   }
 
   function runEndedEvents(events: (CanonicalEvent | DeltaFrame)[]) {
-    return events.filter((e) => "kind" in e && e.kind === "run_ended") as Extract<
-      CanonicalEvent,
-      { kind: "run_ended" }
-    >[];
+    return eventsOfKind(events, "run_ended");
   }
 
   it("a spend-limit result (is_error, subtype success) ends the run with reason limit", async () => {
@@ -929,10 +938,7 @@ describe("Claude adapter: a provider limit/error ends the run (#411)", () => {
     const handle = await adapter.start(makeRunStart(), c.sink);
     await c.ended;
 
-    const errors = c.events.filter((e) => "kind" in e && e.kind === "error") as Extract<
-      CanonicalEvent,
-      { kind: "error" }
-    >[];
+    const errors = eventsOfKind(c.events, "error");
     assert.equal(errors.length, 1, "exactly one error event");
     assert.equal(errors[0].payload.class, "provider");
     assert.match(errors[0].payload.message, /spend limit/);
@@ -956,10 +962,7 @@ describe("Claude adapter: a provider limit/error ends the run (#411)", () => {
     const handle = await adapter.start(makeRunStart(), c.sink);
     await c.ended;
 
-    const errors = c.events.filter((e) => "kind" in e && e.kind === "error") as Extract<
-      CanonicalEvent,
-      { kind: "error" }
-    >[];
+    const errors = eventsOfKind(c.events, "error");
     assert.equal(errors.length, 1);
     assert.equal(errors[0].payload.class, "provider");
     assert.equal(errors[0].payload.message, "a\nb");
@@ -1002,17 +1005,17 @@ describe("Claude adapter: a provider limit/error ends the run (#411)", () => {
   it("an API error shows once and keeps the context ring (#500)", async () => {
     const usage = { input_tokens: 10, cache_creation_input_tokens: 0, cache_read_input_tokens: 40_000, output_tokens: 5 };
     const script: SDKMessage[] = [
-      {
+      sdkMessage({
         type: "assistant",
         message: { role: "assistant", model: "claude-opus-5", content: [{ type: "text", text: "Hotovo." }], usage },
         parent_tool_use_id: null,
         uuid: "a1",
         session_id: "s1",
-      } as unknown as SDKMessage,
+      }),
       resultMessage({ usage, modelUsage: { "claude-opus-5": { contextWindow: 200_000 } } }),
       // The SDK's synthetic assistant message for an API failure, then the
       // result carrying the same text.
-      {
+      sdkMessage({
         type: "assistant",
         error: "overloaded",
         message: {
@@ -1024,7 +1027,7 @@ describe("Claude adapter: a provider limit/error ends the run (#411)", () => {
         parent_tool_use_id: null,
         uuid: "a2",
         session_id: "s1",
-      } as unknown as SDKMessage,
+      }),
       resultMessage({
         is_error: true,
         result: "API Error: Overloaded",
@@ -1087,13 +1090,13 @@ describe("Claude adapter: Stop (Esc) ends the turn, not the run", () => {
     const query = ((_params: { prompt: unknown; options?: Options }) => {
       async function* gen(): AsyncGenerator<SDKMessage, void> {
         await stopped;
-        yield {
+        yield sdkMessage({
           type: "user",
           message: { role: "user", content: [{ type: "text", text: "[Request interrupted by user]" }] },
           parent_tool_use_id: null,
           session_id: "s1",
-        } as unknown as SDKMessage;
-        yield {
+        });
+        yield sdkMessage({
           type: "result",
           subtype: "error_during_execution",
           is_error: true,
@@ -1108,16 +1111,16 @@ describe("Claude adapter: Stop (Esc) ends the turn, not the run", () => {
           duration_api_ms: 1,
           uuid: "u1",
           session_id: "s1",
-        } as unknown as SDKMessage;
+        });
         const err = await held;
         if (err) throw err;
       }
-      const iterator = gen() as unknown as Query;
-      (iterator as unknown as { interrupt: () => Promise<undefined> }).interrupt = async () => {
-        interrupted();
-        return undefined;
-      };
-      return iterator;
+      return queryFrom(gen(), {
+        interrupt: async () => {
+          interrupted();
+          return undefined;
+        },
+      });
     }) as CreateClaudeAdapterDeps["query"];
     return { query, release: (err?: Error) => release(err) };
   }
@@ -1247,9 +1250,7 @@ describe("Claude adapter: canUseTool", () => {
       requestId: "req-a",
       signal: new AbortController().signal,
     } as never);
-    const question = events.find((e) => "kind" in e && e.kind === "question") as
-      | Extract<CanonicalEvent, { kind: "question" }>
-      | undefined;
+    const question = firstEventOfKind(events, "question");
     assert.deepEqual(question?.payload.options, ["Yes", "No"]);
     assert.deepEqual(question?.payload.questions, [{ question: "Continue?", options: ["Yes", "No"], multi_select: false }]);
 
@@ -1330,9 +1331,7 @@ describe("Claude adapter: MCP elicitation", () => {
     assert.ok(onElicitation, "the adapter must install onElicitation");
     const pending = onElicitation(PORTUNI_CONFIRM, { signal: new AbortController().signal, requestId: "el-1" });
     await Promise.resolve();
-    const question = events.find((e) => "kind" in e && e.kind === "question") as
-      | Extract<CanonicalEvent, { kind: "question" }>
-      | undefined;
+    const question = firstEventOfKind(events, "question");
     assert.ok(question, "a dialog must emit a question event");
     assert.equal(question.payload.request_id, "el-1");
     assert.equal(question.payload.type, "approval");
@@ -1415,7 +1414,7 @@ describe("Claude adapter: MCP elicitation", () => {
     const events: (CanonicalEvent | DeltaFrame)[] = [];
     const handle = await adapter.start(makeRunStart(), (e) => events.push(e));
     const questions = () =>
-      events.filter((e) => "kind" in e && e.kind === "question") as Extract<CanonicalEvent, { kind: "question" }>[];
+      eventsOfKind(events, "question");
     const ask = (requestId: string) => {
       const controller = new AbortController();
       aborts.push(controller);
@@ -1581,7 +1580,7 @@ describe("Claude adapter: MCP elicitation", () => {
     assert.equal(((await permission) as PermissionResult).behavior, "allow");
     await flushMicrotasks();
     assert.equal(questions().length, 2, "the dialog is shown once the first question is answered");
-    assert.equal((questions()[1] as Extract<CanonicalEvent, { kind: "question" }>).payload.request_id, "el-queued");
+    assert.equal((questions()[1]).payload.request_id, "el-queued");
 
     await handle.answer("el-queued", { by: "U1", value: true, at: new Date().toISOString() });
     assert.deepEqual(await dialog, { action: "accept", content: { confirm: true } });
@@ -1599,10 +1598,7 @@ describe("Claude adapter: MCP elicitation", () => {
     await flushMicrotasks();
     controller.abort();
     assert.deepEqual(await pending, { action: "cancel" });
-    const questions = events.filter((e) => "kind" in e && e.kind === "question") as Extract<
-      CanonicalEvent,
-      { kind: "question" }
-    >[];
+    const questions = eventsOfKind(events, "question");
     assert.equal(questions.length, 2);
     assert.equal(questions[1].payload.request_id, "el-abort");
     assert.equal(questions[1].payload.decision?.value, false);
@@ -1621,7 +1617,7 @@ describe("Claude adapter: MCP elicitation", () => {
     const events: (CanonicalEvent | DeltaFrame)[] = [];
     const handle = await adapter.start(makeRunStart(), (e) => events.push(e));
     const questions = () =>
-      events.filter((e) => "kind" in e && e.kind === "question") as Extract<CanonicalEvent, { kind: "question" }>[];
+      eventsOfKind(events, "question");
     const open = options()!.onElicitation!(PORTUNI_CONFIRM, {
       signal: new AbortController().signal,
       requestId: "el-stop",
@@ -1671,7 +1667,7 @@ describe("Claude adapter: MCP elicitation", () => {
     );
     assert.deepEqual(result, { action: "decline" });
     assert.equal(events.filter((e) => "kind" in e && e.kind === "question").length, 0);
-    const errors = events.filter((e) => "kind" in e && e.kind === "error") as Extract<CanonicalEvent, { kind: "error" }>[];
+    const errors = eventsOfKind(events, "error");
     assert.equal(errors.length, 1);
     assert.match(errors[0].payload.message, /tempo/);
     release();
@@ -1692,7 +1688,7 @@ describe("Claude adapter: MCP elicitation", () => {
 });
 
 describe("Claude adapter: inherited claude.ai Portuni connectors", () => {
-  const INIT = {
+  const INIT = sdkMessage({
     type: "system",
     subtype: "init",
     apiKeySource: "none",
@@ -1708,7 +1704,7 @@ describe("Claude adapter: inherited claude.ai Portuni connectors", () => {
     plugins: [],
     uuid: "u1",
     session_id: "agent-sess-1",
-  } as unknown as SDKMessage;
+  });
   const proxy = (name: string, url: string) =>
     ({ name, status: "connected", scope: "claudeai", config: { type: "claudeai-proxy", url, id: `mcpsrv_${name}` } }) as never;
 
@@ -1787,7 +1783,7 @@ describe("Claude adapter: close() escalation (end stdin, SIGTERM, SIGKILL)", () 
     const fakeQuery = ((params: { prompt: unknown; options?: Options }) => {
       const spawnSeam = params.options?.spawnClaudeCodeProcess;
       assert.ok(spawnSeam, "the adapter must install spawnClaudeCodeProcess");
-      const child = spawnSeam({ command, args, cwd: process.cwd(), env: process.env as Record<string, string> }) as unknown as import("node:child_process").ChildProcess;
+      const child = spawnSeam({ command, args, cwd: process.cwd(), env: process.env });
       async function* gen(): AsyncGenerator<SDKMessage, void> {
         await new Promise<void>((resolve) => {
           child.once("exit", (code) => {
@@ -1796,9 +1792,7 @@ describe("Claude adapter: close() escalation (end stdin, SIGTERM, SIGKILL)", () 
           });
         });
       }
-      const iterator = gen() as unknown as Query;
-      (iterator as unknown as { interrupt: () => Promise<undefined> }).interrupt = async () => undefined;
-      return iterator;
+      return queryFrom(gen(), { interrupt: async () => undefined });
     }) as CreateClaudeAdapterDeps["query"];
     return { query: fakeQuery, exitCode: () => exitCode };
   }
@@ -2223,10 +2217,11 @@ describe("Claude adapter: detect() logs a failed probe (#645)", () => {
 describe("Claude adapter: detect() without the process's working directory (#644)", () => {
   it("passes an existing cwd to every probe instead of inheriting the process's", async () => {
     const cwds: unknown[] = [];
-    const exec = ((_cmd: string, args: readonly string[], opts: { cwd?: unknown }, cb: (err: Error | null, stdout: string) => void) => {
+    // The callback form of execFile only (see fakeExec).
+    const exec: CreateClaudeAdapterDeps["exec"] = (_cmd, args, opts, cb) => {
       cwds.push(opts.cwd);
-      cb(null, args[0] === "--version" ? "1.2.3\n" : "Logged in\n");
-    }) as unknown as CreateClaudeAdapterDeps["exec"];
+      cb(null, args[0] === "--version" ? "1.2.3\n" : "Logged in\n", "");
+    };
     const adapter = createClaudeAdapter({ exec, resolveExecutable: resolveFake });
     await adapter.detect();
     assert.equal(cwds.length, 2);
@@ -2310,10 +2305,8 @@ describe("Claude adapter: pid-death race (#325)", () => {
           releaseIterator = resolve;
         });
       }
-      const iterator = gen() as unknown as Query;
-      (iterator as unknown as { interrupt: () => Promise<undefined> }).interrupt = async () => undefined;
       void params;
-      return iterator;
+      return queryFrom(gen(), { interrupt: async () => undefined });
     }) as CreateClaudeAdapterDeps["query"];
 
     const adapter = createClaudeAdapter({
@@ -2345,7 +2338,7 @@ describe("Claude adapter: pid-death race (#325)", () => {
 // it to the next run.
 describe("Claude adapter: send() into a run that is ending (#489)", () => {
   function resultMsg(overrides: Record<string, unknown>): SDKMessage {
-    return {
+    return sdkMessage({
       type: "result",
       subtype: "success",
       is_error: false,
@@ -2360,7 +2353,7 @@ describe("Claude adapter: send() into a run that is ending (#489)", () => {
       uuid: "u1",
       session_id: "s1",
       ...overrides,
-    } as unknown as SDKMessage;
+    });
   }
 
   it("a live run still takes the message; close() ending the prompt stream makes the next one throw", async () => {
@@ -2439,7 +2432,7 @@ describe("Claude adapter: send() into a run that is ending (#489)", () => {
 // the turn answered; the runtime and the chat count with that number.
 describe("Claude adapter: how many messages a turn answered (#490)", () => {
   function resultMessage(overrides: Record<string, unknown>): SDKMessage {
-    return {
+    return sdkMessage({
       type: "result",
       subtype: "success",
       is_error: false,
@@ -2454,7 +2447,7 @@ describe("Claude adapter: how many messages a turn answered (#490)", () => {
       uuid: "u1",
       session_id: "s1",
       ...overrides,
-    } as unknown as SDKMessage;
+    });
   }
 
   // Collects events and hands out a promise per turn_ended, so nothing here
@@ -2463,10 +2456,7 @@ describe("Claude adapter: how many messages a turn answered (#490)", () => {
     const events: (CanonicalEvent | DeltaFrame)[] = [];
     const waiters: (() => void)[] = [];
     const turns = (): Extract<CanonicalEvent, { kind: "turn_ended" }>[] =>
-      events.filter((e) => "kind" in e && e.kind === "turn_ended") as Extract<
-        CanonicalEvent,
-        { kind: "turn_ended" }
-      >[];
+      eventsOfKind(events, "turn_ended");
     return {
       events,
       turns,
@@ -2590,25 +2580,25 @@ describe("consumeSendUuids (#490)", () => {
 // turn's reasoning is timed on its own.
 describe("Claude adapter: reasoning time restarts with each turn (#502)", () => {
   function thinkingDelta(text: string): SDKMessage {
-    return {
+    return sdkMessage({
       type: "stream_event",
       event: { type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: text } },
       parent_tool_use_id: null,
       uuid: `d-${text}`,
       session_id: "s1",
-    } as unknown as SDKMessage;
+    });
   }
   function thinkingBlock(text: string): SDKMessage {
-    return {
+    return sdkMessage({
       type: "assistant",
       message: { content: [{ type: "thinking", thinking: text, signature: "sig" }] },
       parent_tool_use_id: null,
       uuid: `a-${text}`,
       session_id: "s1",
-    } as unknown as SDKMessage;
+    });
   }
   function result(subtype: "success" | "error_during_execution"): SDKMessage {
-    return {
+    return sdkMessage({
       type: "result",
       subtype,
       is_error: subtype !== "success",
@@ -2622,7 +2612,7 @@ describe("Claude adapter: reasoning time restarts with each turn (#502)", () => 
       duration_api_ms: 1,
       uuid: `r-${subtype}`,
       session_id: "s1",
-    } as unknown as SDKMessage;
+    });
   }
 
   // Runs one live run against an injected clock; `next(pred)` resolves on
@@ -2711,10 +2701,7 @@ describe("Claude adapter: reasoning time restarts with each turn (#502)", () => 
 // renders; what the agent reads stays an English sentence.
 describe("Claude adapter: coded chat events (#532)", () => {
   function toolCalls(events: (CanonicalEvent | DeltaFrame)[]) {
-    return events.filter((e) => "kind" in e && e.kind === "tool_call") as Extract<
-      CanonicalEvent,
-      { kind: "tool_call" }
-    >[];
+    return eventsOfKind(events, "tool_call");
   }
 
   it("a write the runner denies reads English to the agent and carries its code on the failed tool_call", async () => {
@@ -2722,24 +2709,24 @@ describe("Claude adapter: coded chat events (#532)", () => {
     const adapter = createClaudeAdapter({ query: fake.query });
     const events: (CanonicalEvent | DeltaFrame)[] = [];
     const handle = await adapter.start(makeRunStart({ cwd: "/tmp/root/a", portuniRoot: "/tmp/root", mirrors: ["/tmp/root/a"] }), (e) => events.push(e));
-    fake.inject({
+    fake.inject(sdkMessage({
       type: "assistant",
       message: { content: [{ type: "tool_use", id: "tu-deny", name: "Write", input: { file_path: "/elsewhere/x.md" } }] },
       parent_tool_use_id: null,
-    } as unknown as SDKMessage);
+    }));
     const result = (await fake.options()!.canUseTool!("Write", { file_path: "/elsewhere/x.md" }, {
       requestId: "req-deny",
       toolUseID: "tu-deny",
       signal: new AbortController().signal,
-    } as never)) as PermissionResult;
+    })) as PermissionResult;
     assert.equal(result.behavior, "deny");
     const message = (result as { message: string }).message;
     assert.match(message, /^Target is outside PORTUNI_ROOT/);
-    fake.inject({
+    fake.inject(sdkMessage({
       type: "user",
       message: { content: [{ type: "tool_result", tool_use_id: "tu-deny", is_error: true, content: message }] },
       parent_tool_use_id: null,
-    } as unknown as SDKMessage);
+    }));
     fake.release();
     await handle.close();
     const failed = toolCalls(events).find((e) => e.payload.status === "failed");
@@ -2755,28 +2742,29 @@ describe("Claude adapter: coded chat events (#532)", () => {
     const events: (CanonicalEvent | DeltaFrame)[] = [];
     const handle = await adapter.start(makeRunStart(), (e) => events.push(e));
     const input = { questions: [{ question: "Continue?", options: [{ label: "Yes" }, { label: "No" }] }] };
-    fake.inject({
+    fake.inject(sdkMessage({
       type: "assistant",
       message: { content: [{ type: "tool_use", id: "tu-ask", name: "AskUserQuestion", input }] },
       parent_tool_use_id: null,
-    } as unknown as SDKMessage);
+    }));
     const pending = fake.options()!.canUseTool!("AskUserQuestion", input, {
       requestId: "req-ask",
       toolUseID: "tu-ask",
       signal: new AbortController().signal,
-    } as never);
-    const question = events.find((e) => "kind" in e && e.kind === "question") as Extract<CanonicalEvent, { kind: "question" }>;
+    });
+    const question = firstEventOfKind(events, "question");
+    assert.ok(question, "the agent's question must emit a question event");
     assert.equal(question.payload.code, "agent_question");
     assert.equal(question.payload.title, "Question from the agent");
     assert.equal(question.payload.detail, "Continue?", "the agent's question is stored as it came");
     await handle.answer("req-ask", { by: "U1", value: false, at: new Date().toISOString() });
     const result = (await pending) as PermissionResult;
     assert.equal((result as { message: string }).message, "Denied by the user.");
-    fake.inject({
+    fake.inject(sdkMessage({
       type: "user",
       message: { content: [{ type: "tool_result", tool_use_id: "tu-ask", is_error: true, content: "Denied by the user." }] },
       parent_tool_use_id: null,
-    } as unknown as SDKMessage);
+    }));
     fake.release();
     await handle.close();
     const failed = toolCalls(events).find((e) => e.payload.status === "failed");

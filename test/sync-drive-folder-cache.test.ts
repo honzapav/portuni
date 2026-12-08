@@ -18,7 +18,7 @@ import { openTestDb } from "./helpers/db.js";
 import type { DbClient } from "../apps/server/infra/db.js";
 
 const { privateKey: pk } = generateKeyPairSync("rsa", { modulusLength: 2048 });
-const PRIVATE_KEY_PEM = pk.export({ type: "pkcs8", format: "pem" }) as string;
+const PRIVATE_KEY_PEM = pk.export({ type: "pkcs8", format: "pem" } as const);
 
 const sa = JSON.stringify({
   type: "service_account",

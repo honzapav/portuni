@@ -31,7 +31,7 @@ function run(
   Object.assign(childEnv, env);
   return new Promise((resolveRun, rejectRun) => {
     const child = spawn(SCRIPT, [], {
-      env: childEnv as NodeJS.ProcessEnv,
+      env: childEnv,
       stdio: ["pipe", "pipe", "pipe"],
     });
     let stderr = "";

@@ -75,7 +75,7 @@ describe("registerLocalFile", () => {
       () => [] as string[],
     );
     assert.equal(
-      (remoteEntries as string[]).some((f) => String(f).endsWith("note.md")),
+      (remoteEntries).some((f) => String(f).endsWith("note.md")),
       false,
     );
   });
@@ -212,7 +212,7 @@ describe("registerLocalFile", () => {
       assert.ok(rows.rows[0].last_pushed_at);
 
       const remoteEntries = await readdir(remoteRoot, { recursive: true }).catch(() => [] as string[]);
-      assert.ok((remoteEntries as string[]).some((f) => String(f).endsWith("note.md")));
+      assert.ok((remoteEntries).some((f) => String(f).endsWith("note.md")));
 
       const countRows = await db.execute({
         sql: "SELECT COUNT(*) AS c FROM files WHERE node_id = ? AND filename = 'note.md'",

@@ -624,7 +624,7 @@ describe("sessions-client: a timed-out or dropped request is never delivered lat
     await flush();
     assert.ok(req.error instanceof ApiError);
     assert.equal(errorCode(req.error), "SESSION_NOT_FOUND");
-    assert.deepEqual((req.error as ApiError).params, { sessionId: "S1" });
+    assert.deepEqual((req.error).params, { sessionId: "S1" });
     assert.equal(req.error?.message, "SESSION_NOT_FOUND: session not found");
     client.disconnect();
   });
@@ -650,7 +650,11 @@ describe("sessions-client: a timed-out or dropped request is never delivered lat
       };
       const client = createSessionsClient({ transport });
       clients.push(client);
-      (status as unknown as (s: string) => void)("open");
+      const reportStatus = (s: "open" | "reconnecting" | "closed") => {
+        assert.ok(status, "the client subscribed to transport status");
+        status(s);
+      };
+      reportStatus("open");
       const req = settle(client.interrupt("S1"));
       mock.timers.tick(30_000);
       await flush();

@@ -16,7 +16,6 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { Readable, Writable } from "node:stream";
 import { ulid } from "ulid";
 import { openTestDb } from "./helpers/db.js";
 import type { DbClient } from "../apps/server/infra/db.js";
@@ -29,6 +28,7 @@ import { routeApiRequest } from "../apps/server/api/router.js";
 import { createMcpServer } from "../apps/server/mcp/server.js";
 import type { RequestIdentity } from "../apps/server/auth/request-identity.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { capturingResponse, fakeRequest } from "./helpers/http-fakes.js";
 
 const SOLO = "01SOLO0000000000000000000";
 
@@ -139,29 +139,14 @@ function makeMockReqRes(
   const captured: MockResponse = { statusCode: 0, body: "" };
 
   const bodyStr = bodyJson !== undefined ? JSON.stringify(bodyJson) : "";
-  const req = new Readable({
-    read() {
-      if (bodyStr) this.push(Buffer.from(bodyStr));
-      this.push(null);
-    },
-  }) as unknown as IncomingMessage;
-  req.method = method;
-  req.url = pathname;
-  req.headers = bodyJson !== undefined ? { "content-type": "application/json" } : {};
+  const req = fakeRequest(
+    method,
+    pathname,
+    bodyJson !== undefined ? { "content-type": "application/json" } : {},
+    bodyStr,
+  );
 
-  const res = new Writable({
-    write(chunk: Buffer, _enc: string, cb: () => void) {
-      captured.body += chunk.toString();
-      cb();
-    },
-  }) as unknown as ServerResponse;
-  (res as unknown as { writeHead: (code: number, hdrs?: Record<string, string>) => void }).writeHead =
-    (code: number) => {
-      captured.statusCode = code;
-    };
-  (res as unknown as { end: (data?: string) => void }).end = (data?: string) => {
-    if (data) captured.body += data;
-  };
+  const res = capturingResponse(req, captured);
 
   return { req, res, captured };
 }
@@ -442,12 +427,12 @@ describe("Task 12: peer_restricted edges in REST node detail", () => {
 
     const visibleEdge = parsed.edges.find((e) => e.peer_id === visibleChildId);
     assert.ok(visibleEdge, "visible child must appear in edges");
-    assert.equal(visibleEdge!.peer_restricted, undefined, "visible peer must not carry peer_restricted");
+    assert.equal(visibleEdge.peer_restricted, undefined, "visible peer must not carry peer_restricted");
 
     const requestEdge = parsed.edges.find((e) => e.peer_name === "RequestChild");
     assert.ok(requestEdge, "request-mode restricted child must still appear as a locked edge");
-    assert.equal(requestEdge!.peer_name, "RequestChild", "locked edge must carry the peer's name");
-    assert.equal(requestEdge!.peer_restricted, true, "request-mode peer must carry peer_restricted: true");
+    assert.equal(requestEdge.peer_name, "RequestChild", "locked edge must carry the peer's name");
+    assert.equal(requestEdge.peer_restricted, true, "request-mode peer must carry peer_restricted: true");
 
     const privateEdge = parsed.edges.find((e) => e.peer_id === privateChildId);
     assert.equal(privateEdge, undefined, "private-mode restricted child must be dropped entirely (wave-1 regression)");
@@ -463,8 +448,8 @@ describe("Task 12: peer_restricted edges in REST node detail", () => {
 
     const requestEdge = parsed.edges.find((e) => e.peer_name === "RequestChild");
     assert.ok(requestEdge, "request-mode restricted child must still appear as a locked edge");
-    assert.equal(requestEdge!.peer_id, requestChildId, "locked edge must carry the peer's ULID");
-    assert.equal(requestEdge!.id, "", "locked edge must not carry its own edge id");
+    assert.equal(requestEdge.peer_id, requestChildId, "locked edge must carry the peer's ULID");
+    assert.equal(requestEdge.id, "", "locked edge must not carry its own edge id");
     assert.ok(
       !result.body.includes(privateChildId),
       "the private-mode node's ULID must not appear anywhere in the serialized detail response",
@@ -502,11 +487,11 @@ describe("Task 12: peer_restricted edges in REST node detail", () => {
 
     const requestEdge = parsed.edges.find((e) => e.peer_id === requestChildId);
     assert.ok(requestEdge, "admin should see RequestChild edge");
-    assert.equal(requestEdge!.peer_restricted, undefined, "admin never gets peer_restricted (sees everything plainly)");
+    assert.equal(requestEdge.peer_restricted, undefined, "admin never gets peer_restricted (sees everything plainly)");
 
     const privateEdge = parsed.edges.find((e) => e.peer_id === privateChildId);
     assert.ok(privateEdge, "admin should see PrivateChild edge");
-    assert.equal(privateEdge!.peer_restricted, undefined, "admin never gets peer_restricted");
+    assert.equal(privateEdge.peer_restricted, undefined, "admin never gets peer_restricted");
   });
 });
 
@@ -679,11 +664,11 @@ describe("Task 12: MCP get_node/context edges carry peer_restricted for mode='re
     const payload = JSON.parse(text) as { edges?: EdgeWithFlag[] };
     const requestEdge = payload.edges?.find((e) => e.peer_name === "McpRequestChild");
     assert.ok(requestEdge, "request-mode peer must still appear in get_node edges");
-    assert.equal(requestEdge!.peer_name, "McpRequestChild");
-    assert.equal(requestEdge!.peer_restricted, true);
+    assert.equal(requestEdge.peer_name, "McpRequestChild");
+    assert.equal(requestEdge.peer_restricted, true);
     // Finding 2 (wave-2 final review): locked edges are opaque -- no ids,
     // and the restricted node's ULID must not leak anywhere in the payload.
-    assert.equal(requestEdge!.peer_id, "", "locked edge must not carry the peer's ULID");
+    assert.equal(requestEdge.peer_id, "", "locked edge must not carry the peer's ULID");
     assert.ok(!text.includes(requestId), "restricted node's ULID must not appear anywhere in the payload");
   });
 
@@ -717,15 +702,15 @@ describe("Task 12: MCP get_node/context edges carry peer_restricted for mode='re
       "request-mode node must not appear as a connected node in the traversal itself",
     );
     // ...but must still surface as a locked edge off the visible root.
-    const requestEdge = root!.edges?.find((e) => e.peer_name === "McpRequestChild");
+    const requestEdge = root.edges?.find((e) => e.peer_name === "McpRequestChild");
     assert.ok(requestEdge, "request-mode peer must appear as a locked edge on the visible root");
-    assert.equal(requestEdge!.peer_restricted, true);
+    assert.equal(requestEdge.peer_restricted, true);
     // Finding 2 (wave-2 final review): opaque locked edge -- no ids, and the
     // restricted node's ULID must not leak anywhere in the payload (it does
     // legitimately appear in the traversal-scope bookkeeping check above,
     // but must be absent from the edge projection itself).
-    assert.equal(requestEdge!.peer_id, "", "locked edge must not carry the peer's ULID");
-    assert.equal(requestEdge!.id, "", "locked edge must not carry its own edge id");
+    assert.equal(requestEdge.peer_id, "", "locked edge must not carry the peer's ULID");
+    assert.equal(requestEdge.id, "", "locked edge must not carry its own edge id");
   });
 });
 
@@ -785,9 +770,9 @@ describe("Task 14 point 8: graph restricted flag", () => {
     assert.ok(org, "org must be present");
     assert.ok(plain, "PlainChild must be present");
     assert.ok(shared, "SharedChild must be present (admin sees everything)");
-    assert.equal(org!.restricted, undefined, "unrestricted org must not carry restricted");
-    assert.equal(plain!.restricted, undefined, "unrestricted child must not carry restricted");
-    assert.equal(shared!.restricted, true, "ACL'd node must carry restricted:true even for admin");
+    assert.equal(org.restricted, undefined, "unrestricted org must not carry restricted");
+    assert.equal(plain.restricted, undefined, "unrestricted child must not carry restricted");
+    assert.equal(shared.restricted, true, "ACL'd node must carry restricted:true even for admin");
   });
 
   test("group member: sees SharedChild with restricted:true", async () => {
@@ -795,7 +780,7 @@ describe("Task 14 point 8: graph restricted flag", () => {
     const graph = await getGraph(member);
     const shared = graph.nodes.find((n) => n.id === sharedChildId);
     assert.ok(shared, "member of GID_GRAPH_RESTRICTED must see SharedChild");
-    assert.equal(shared!.restricted, true);
+    assert.equal(shared.restricted, true);
   });
 });
 

@@ -7,7 +7,7 @@
 
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { createServer, type Server } from "node:http";
+import { createServer, type IncomingMessage, type ServerResponse, type Server } from "node:http";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -60,7 +60,10 @@ function startFakeCentral(): Promise<FakeCentral> {
   let getRetryAfter = 1;
   let streamsOpened = 0;
   let hangDeletes = false;
-  const httpServer = createServer(async (req, res) => {
+  // The test server's handler is async; node:http ignores its return value,
+  // so the promise is deliberately not awaited (a rejection still surfaces as
+  // an unhandled rejection, as before).
+  const handleRequest = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const chunks: Buffer[] = [];
     for await (const c of req) chunks.push(c as Buffer);
     if (req.method === "DELETE" && hangDeletes) return; // never answered
@@ -115,6 +118,9 @@ function startFakeCentral(): Promise<FakeCentral> {
       transport = t;
     }
     await transport.handleRequest(req, res, body);
+  };
+  const httpServer = createServer((req, res) => {
+    void handleRequest(req, res);
   });
   return new Promise((resolve) => {
     httpServer.listen(0, "127.0.0.1", () => {

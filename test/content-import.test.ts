@@ -72,7 +72,7 @@ test("copies the graph db's session_events, brief and handoff_inline into conten
     );
     const row = await content.getContent(session.id);
     assert.equal(row?.brief, "Oprav ten test");
-    assert.match(row!.handoff_inline!, /rozpracováno/);
+    assert.match(row.handoff_inline!, /rozpracováno/);
     assert.equal(await readDeviceContentSchemaVersion(contentDb), DEVICE_CONTENT_IMPORTED_VERSION);
 
     // Second boot: nothing to do, and nothing duplicated.

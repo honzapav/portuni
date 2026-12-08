@@ -197,15 +197,15 @@ describe("the central client wraps a request central never answered", () => {
       fetchImpl: (async () => {
         calls++;
         throw bunLike;
-      }) as typeof fetch,
+      }),
     });
     const err = await client.syncInfo("N1").then(
       () => null,
       (e: unknown) => e,
     );
     assert.ok(err instanceof CentralUnreachableError);
-    assert.equal((err as Error).cause, bunLike);
-    assert.equal((err as Error).message, bunLike.message);
+    assert.equal((err).cause, bunLike);
+    assert.equal((err).message, bunLike.message);
     assert.equal(calls, 2);
     assert.equal(isCentralRoundFailure(err), true);
     assert.deepEqual(roundFailureOf(err), { kind: "unreachable" });

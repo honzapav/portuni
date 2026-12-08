@@ -8,8 +8,9 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { Readable, Writable } from "node:stream";
-import type { IncomingMessage, ServerResponse } from "node:http";
+import { IncomingMessage, type ServerResponse } from "node:http";
+import { Socket } from "node:net";
+import { capturingResponse, fakeRequest } from "./helpers/http-fakes.js";
 import { ulid } from "ulid";
 import { makeSharedDb, type SharedDb } from "./helpers/shared-db.js";
 import { setDbForTesting } from "../apps/server/infra/db.js";
@@ -66,28 +67,14 @@ function makeMockReqRes(
 ): { req: IncomingMessage; res: ServerResponse; captured: MockResponse } {
   const captured: MockResponse = { statusCode: 0, body: "" };
   const bodyStr = bodyJson !== undefined ? JSON.stringify(bodyJson) : "";
-  const req = new Readable({
-    read() {
-      if (bodyStr) this.push(Buffer.from(bodyStr));
-      this.push(null);
-    },
-  }) as unknown as IncomingMessage;
-  req.method = method;
-  req.url = pathWithQuery;
-  req.headers = bodyJson !== undefined ? { "content-type": "application/json" } : {};
+  const req = fakeRequest(
+    method,
+    pathWithQuery,
+    bodyJson !== undefined ? { "content-type": "application/json" } : {},
+    bodyStr,
+  );
 
-  const res = new Writable({
-    write(chunk: Buffer, _enc: string, cb: () => void) {
-      captured.body += chunk.toString();
-      cb();
-    },
-  }) as unknown as ServerResponse;
-  (res as unknown as { writeHead: (code: number) => void }).writeHead = (code: number) => {
-    captured.statusCode = code;
-  };
-  (res as unknown as { end: (data?: string) => void }).end = (data?: string) => {
-    if (data) captured.body += data;
-  };
+  const res = capturingResponse(req, captured);
   return { req, res, captured };
 }
 
@@ -237,18 +224,17 @@ describe("PUT /nodes/:id/file streamed (application/octet-stream)", () => {
   // test never holds it either.
   function streamedReq(pathWithQuery: string, size: number, contentLength: string | null = String(size)) {
     let sent = 0;
-    const req = new Readable({
-      read() {
-        if (sent >= size) {
-          this.push(null);
-          return;
-        }
-        const n = Math.min(PIECE, size - sent);
-        const b = Buffer.alloc(n, sent / PIECE % 251);
-        sent += n;
-        this.push(b);
-      },
-    }) as unknown as IncomingMessage;
+    const req = new IncomingMessage(new Socket());
+    req._read = () => {
+      if (sent >= size) {
+        req.push(null);
+        return;
+      }
+      const n = Math.min(PIECE, size - sent);
+      const b = Buffer.alloc(n, sent / PIECE % 251);
+      sent += n;
+      req.push(b);
+    };
     req.method = "PUT";
     req.url = pathWithQuery;
     req.headers = {

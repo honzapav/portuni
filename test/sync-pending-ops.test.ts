@@ -214,7 +214,7 @@ describe("pending file ops", () => {
     // with its synced baseline intact.
     const state = await getFileState(r.file_id);
     assert.ok(state, "file_state must survive a failed local removal");
-    assert.equal(state!.last_synced_hash, originalHash);
+    assert.equal(state.last_synced_hash, originalHash);
 
     // Now simulate the fs issue resolving itself and the SAME content
     // ending up back at that path (the realistic case: the blocking

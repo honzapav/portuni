@@ -847,7 +847,7 @@ describe("DELETE /nodes/:id/files/:fileId (agent mode, #254)", () => {
 
     const state = await getFileState(fileId);
     assert.ok(state, "file_state must survive a failed local removal");
-    assert.ok(state!.last_synced_hash, "synced baseline stays intact for a later tombstone match");
+    assert.ok(state.last_synced_hash, "synced baseline stays intact for a later tombstone match");
     // The full resurrection-prevention cycle (a later sync's tombstone
     // cleanup actually removing the leftover copy instead of re-adopting
     // it) is proven at the shared domain layer in

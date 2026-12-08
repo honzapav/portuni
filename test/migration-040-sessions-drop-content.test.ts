@@ -14,9 +14,10 @@ import {
   runMigrations,
   SESSION_CONTENT_DROP_MIGRATION_ID,
 } from "../apps/server/infra/schema-migrations.js";
-import type { DbClient } from "../apps/server/infra/db.js";
+import type { DbClient, InStatement } from "../apps/server/infra/db.js";
 import { makeSharedDb } from "./helpers/shared-db.js";
 import { makeLegacySessionContentSchema } from "./helpers/legacy-session-content.js";
+import { resultSet, unusedDbClient } from "./helpers/db.js";
 
 async function sessionColumns(db: DbClient): Promise<string[]> {
   return (await db.execute("PRAGMA table_info(sessions)")).rows.map((r) => String(r.name));
@@ -162,16 +163,17 @@ describe("migration 040 is a single-connection rebuild", () => {
   it("issues the rebuild and the drop through executeMultiple, not statement by statement", async () => {
     const scripts: string[] = [];
     const statements: string[] = [];
-    const fake = {
-      async execute(stmt: unknown) {
-        statements.push(typeof stmt === "string" ? stmt : (stmt as { sql: string }).sql);
-        return { rows: [] };
+    const fake: DbClient = {
+      ...unusedDbClient(),
+      async execute(stmt: InStatement) {
+        statements.push(typeof stmt === "string" ? stmt : stmt.sql);
+        return resultSet();
       },
       async executeMultiple(script: string) {
         scripts.push(script);
       },
     };
-    await runMigration040(fake as unknown as Parameters<typeof runMigration040>[0]);
+    await runMigration040(fake);
 
     assert.equal(scripts.length, 1, "the rebuild must be exactly one script");
     const script = scripts[0];

@@ -13,7 +13,7 @@ describe("migration 029 nodes.health", () => {
     const info = await db.execute("PRAGMA table_info(nodes)");
     const col = info.rows.find((r) => r.name === "health");
     assert.ok(col, "health column must exist");
-    assert.equal(col!.notnull, 1);
+    assert.equal(col.notnull, 1);
 
     await db.execute({
       sql: "INSERT INTO nodes (id, type, name, sync_key, created_by) VALUES (?, 'project', 'n', ?, 'U1')",

@@ -12,8 +12,7 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { Readable, Writable } from "node:stream";
-import type { IncomingMessage, ServerResponse } from "node:http";
+import { capturingResponse, fakeRequest } from "./helpers/http-fakes.js";
 import { setDbForTesting } from "../apps/server/infra/db.js";
 import { DbSessionStore } from "../apps/server/domain/runner/store.js";
 import { CentralSessionStore } from "../apps/server/domain/runner/store-central.js";
@@ -200,32 +199,17 @@ function centralFetch(): typeof fetch {
   return (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input));
     const bodyStr = typeof init?.body === "string" ? init.body : "";
-    const req = new Readable({
-      read() {
-        if (bodyStr) this.push(Buffer.from(bodyStr));
-        this.push(null);
-      },
-    }) as unknown as IncomingMessage;
-    req.method = init?.method ?? "GET";
-    req.url = url.pathname + url.search;
-    req.headers = { "content-type": "application/json" };
-    let status = 0;
-    let body = "";
-    const res = new Writable({
-      write(chunk: Buffer, _enc: string, cb: () => void) {
-        body += chunk.toString();
-        cb();
-      },
-    }) as unknown as ServerResponse;
-    (res as unknown as { writeHead: (code: number) => void }).writeHead = (code: number) => {
-      status = code;
-    };
-    (res as unknown as { end: (data?: string) => void }).end = (data?: string) => {
-      if (data) body += data;
-    };
+    const req = fakeRequest(
+      init?.method ?? "GET",
+      url.pathname + url.search,
+      { "content-type": "application/json" },
+      bodyStr,
+    );
+    const captured = { statusCode: 0, body: "" };
+    const res = capturingResponse(req, captured);
     await routeApiRequest(req, res, url, identity);
-    return new Response(body || null, { status, headers: { "content-type": "application/json" } });
-  }) as typeof fetch;
+    return new Response(captured.body || null, { status: captured.statusCode, headers: { "content-type": "application/json" } });
+  });
 }
 
 describe("default thread name in the request's language (#539)", () => {

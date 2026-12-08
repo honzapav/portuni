@@ -7,7 +7,7 @@ import {
 import type { ServiceAccountKey } from "../apps/server/domain/sync/drive-config.js";
 
 const { privateKey: pk } = generateKeyPairSync("rsa", { modulusLength: 2048 });
-const PRIVATE_KEY_PEM = pk.export({ type: "pkcs8", format: "pem" }) as string;
+const PRIVATE_KEY_PEM = pk.export({ type: "pkcs8", format: "pem" } as const);
 
 const sa: ServiceAccountKey = {
   type: "service_account",

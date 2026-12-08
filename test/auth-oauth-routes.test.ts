@@ -55,7 +55,7 @@ function fakeCimdFetch(): typeof fetch {
       );
     }
     return new Response("not found", { status: 404 });
-  }) as typeof fetch;
+  });
 }
 
 function fakeAdapter(): IdentityAdapter {
@@ -92,7 +92,7 @@ function pkcePair() {
 function extractHidden(html: string, name: string): string {
   const m = html.match(new RegExp(`name="${name}" value="([^"]*)"`));
   assert.ok(m, `expected hidden field ${name} in consent page`);
-  return m![1];
+  return m[1];
 }
 
 async function runAuthorizeThroughConsent(): Promise<{ code: string; state: string }> {
@@ -396,7 +396,7 @@ describe("consent redirect preserves an existing query string (loopback)", () =>
         );
       }
       return Promise.resolve(new Response("not found", { status: 404 }));
-    }) as typeof fetch);
+    }));
 
     const { challenge } = pkcePair();
     const authorizeUrl = new URL(`${base}/oauth/authorize`);

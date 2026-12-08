@@ -73,9 +73,9 @@ describe("bindSessionPersistence: SessionScope as a cache over session_scope", (
 
     const sessionRow = await getSession(shared.db, sessionId);
     assert.ok(sessionRow);
-    assert.equal(sessionRow!.node_id, shared.nodeId);
-    assert.equal(sessionRow!.user_id, "U1");
-    assert.equal(sessionRow!.session_type, "interactive_task");
+    assert.equal(sessionRow.node_id, shared.nodeId);
+    assert.equal(sessionRow.user_id, "U1");
+    assert.equal(sessionRow.session_type, "interactive_task");
 
     await waitUntil(async () => (await getSessionScope(shared.db, sessionId)).length === 1);
     const rows = await getSessionScope(shared.db, sessionId);
