@@ -1,0 +1,50 @@
+{
+  "permissions": {
+    "deny": [
+      "Bash(git push *--force*)",
+      "Bash(git push *-f*)",
+      "Bash(git push *+*)",
+      "Bash(git reset *--hard*)",
+      "Bash(git tag*)",
+      "Bash(gh release*)",
+      "Bash(scripts/release-rollout.sh*)",
+      "Bash(turso db destroy*)",
+      "Bash(turso db shell*)",
+      "Bash(npm update*)",
+      "Edit(CHANGELOG.md)",
+      "Edit(release-please-config.json)",
+      "Edit(.release-please-manifest.json)",
+      "Read(./.env)",
+      "Read(./.env.local)",
+      "Read(./.env.*.local)",
+      "Read(./.env.development)",
+      "Read(./.env.production)",
+      "Read(./.env.test)"
+    ]
+  },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/post-edit-biome.mjs\"",
+            "timeout": 40
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/stop-verify.mjs\"",
+            "timeout": 320
+          }
+        ]
+      }
+    ]
+  }
+}
