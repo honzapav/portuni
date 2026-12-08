@@ -16,7 +16,7 @@ import { listLocalMirrors, type LocalMirrorRow } from "./local-db.js";
 import { listUntrackedLocal } from "./discover-local.js";
 import { onMirrorRegistryChange } from "./mirror-registry.js";
 import { reconcilePath, type ReconcileResult } from "./reconcile.js";
-import { mapWithConcurrency } from "./engine.js";
+import { mapWithConcurrency } from "./concurrency.js";
 import { recordWatcherError, clearWatcherError } from "./watcher-error-buffer.js";
 
 export interface WatchHandle {

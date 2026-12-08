@@ -4,6 +4,7 @@ import { getDriveAccessToken, __setTokenFetchForTests } from "./drive-sa-auth.js
 import { detectNativeFormat, EXPORT_MIME } from "./native-format.js";
 import { SEARCH_SNIPPET_MAX_CHARS } from "./types.js";
 import { createFolderPathCache, type FolderPathStore } from "./drive-folder-cache.js";
+import { mapWithConcurrency } from "./concurrency.js";
 
 const DRIVE_API = "https://www.googleapis.com/drive/v3";
 const DRIVE_UPLOAD = "https://www.googleapis.com/upload/drive/v3";
@@ -82,30 +83,6 @@ function receivedFromRange(header: string | null): number {
   if (!header) return 0;
   const m = /bytes=0-(\d+)/.exec(header);
   return m ? Number(m[1]) + 1 : 0;
-}
-
-// Bounded-concurrency map: workers pull from a shared index, results land in
-// the same positions as the inputs. Mirrors engine.ts's mapWithConcurrency
-// (statusScan) -- small enough, and specific enough to this module's fetch
-// shape, that sharing one generic helper across the two isn't worth the
-// coupling.
-async function mapWithConcurrency<T, R>(
-  items: T[],
-  limit: number,
-  fn: (item: T) => Promise<R>,
-): Promise<R[]> {
-  const results: R[] = new Array<R>(items.length);
-  let next = 0;
-  const worker = async (): Promise<void> => {
-    while (true) {
-      const idx = next++;
-      if (idx >= items.length) return;
-      results[idx] = await fn(items[idx]);
-    }
-  };
-  const workers = Array.from({ length: Math.min(Math.max(1, limit), items.length) }, () => worker());
-  await Promise.all(workers);
-  return results;
 }
 
 let driveFetch: typeof fetch = globalThis.fetch.bind(globalThis);

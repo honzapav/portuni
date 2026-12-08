@@ -20,11 +20,11 @@ import type { CentralClient } from "../domain/sync/central/client.js";
 import { CentralHttpError, CentralUnreachableError } from "../domain/sync/central/client.js";
 import {
   listUntrackedLocalCentral,
-  mapConcurrent,
   reconcilePathCentral,
   syncInfoByNode,
 } from "../domain/sync/central/engine-central.js";
 import type { NodeSyncInfo } from "../domain/sync/sync-remote-api.js";
+import { mapWithConcurrency } from "../domain/sync/concurrency.js";
 import { listUserMirrors, unregisterMirror } from "../domain/sync/mirror-registry.js";
 import {
   initialBackoff,
@@ -186,7 +186,7 @@ export function createCentralBackfillSweep(
           if (!stop) log.error(`[${tag}] central sync-info batch failed, asking per mirror:`, e);
         }
       }
-      await mapConcurrent(mirrors, 4, async (m) => {
+      await mapWithConcurrency(mirrors, 4, async (m) => {
         if (stop) return;
         try {
           await centralBackfillMirror(client, userId, m, infos.get(m.node_id));
