@@ -147,7 +147,7 @@ export class FakeDrive {
   }
 
   private async multipart(req: RequestInit): Promise<{ metadata: Record<string, unknown>; content: Buffer }> {
-    const headers = new Headers(req.headers as HeadersInit);
+    const headers = new Headers(req.headers);
     const boundary = /boundary=(.+)$/.exec(headers.get("Content-Type") ?? "")?.[1];
     if (!boundary) throw new Error("fake drive: multipart without boundary");
     const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.from(req.body as unknown as Uint8Array);

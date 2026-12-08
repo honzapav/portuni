@@ -67,7 +67,7 @@ describe("GET /changes", () => {
     });
   });
 
-  after(() => setDbForTesting(null as unknown as DbClient));
+  after(() => setDbForTesting(null));
 
   it("a first read answers reset with a cursor; a node write then answers as a change", async () => {
     const first = await call("/changes");

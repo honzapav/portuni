@@ -67,7 +67,7 @@ function makeRacyDbForConcurrentInsert(realDb: DbClient, raceEmail: string): DbC
       }
       return Reflect.get(target, prop, receiver);
     },
-  }) as DbClient;
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -243,7 +243,7 @@ describe("Users: listing + invite (Task 6)", () => {
       () => inviteUser(racyDb, raceEmail),
       (err: unknown) => {
         assert.ok(err instanceof UserExistsError, `expected UserExistsError, got ${err}`);
-        assert.equal((err as UserExistsError).email, raceEmail);
+        assert.equal((err).email, raceEmail);
         return true;
       },
     );

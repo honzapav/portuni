@@ -158,7 +158,7 @@ describe("renameFile", () => {
     const { file_id } = await storeFile(db, { userId: "U1", nodeId, localPath: src });
     await assert.rejects(
       () => renameFile(db, { userId: "U1", fileId: file_id, newFilename: "../evil.md" }),
-      (e: unknown) => e instanceof Error && /Invalid filename/i.test((e as Error).message),
+      (e: unknown) => e instanceof Error && /Invalid filename/i.test((e).message),
     );
   });
 });

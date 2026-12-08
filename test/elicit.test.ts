@@ -141,7 +141,7 @@ function timingOutServer(recorded: { timeoutMs?: number }): ElicitCapableServer 
       recorded.timeoutMs = options?.timeout;
       throw new McpError(ErrorCode.RequestTimeout, "Request timed out");
     }) as ElicitCapableServer["elicitInput"],
-  } as ElicitCapableServer;
+  };
 }
 
 describe("elicitation timeouts (#206, #409)", () => {

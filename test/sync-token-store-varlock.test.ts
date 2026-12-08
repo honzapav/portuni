@@ -24,7 +24,7 @@ describe("VarlockTokenStore read", () => {
     const store = createVarlockTokenStore();
     const t = await store.read("dw");
     assert.ok(t);
-    assert.equal(t!.mode, "service_account");
+    assert.equal(t.mode, "service_account");
   });
   it("reads OAuth triplet", async () => {
     process.env[envKey("dbx", "REFRESH_TOKEN")] = "r";

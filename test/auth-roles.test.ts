@@ -40,7 +40,7 @@ test("groupRoleConfigFromEnv parses comma lists and trims", () => {
     PORTUNI_GROUPS_ADMIN: "a@x.com, b@x.com",
     PORTUNI_GROUPS_MANAGE: "",
     PORTUNI_GROUPS_WRITE: "team@x.com",
-  } as NodeJS.ProcessEnv);
+  });
   assert.deepEqual(cfg.admin, ["a@x.com", "b@x.com"]);
   assert.deepEqual(cfg.manage, []);
   assert.deepEqual(cfg.write, ["team@x.com"]);

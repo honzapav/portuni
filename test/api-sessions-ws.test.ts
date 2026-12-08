@@ -183,7 +183,7 @@ describe("GET /sessions/ws", () => {
       db,
       mode: "google",
       jwtSecret: SECRET,
-      adapter: new EnvAdapter({} as NodeJS.ProcessEnv),
+      adapter: new EnvAdapter({}),
       soloUserId: "unused",
     });
     base = `http://127.0.0.1:${address.port}`;

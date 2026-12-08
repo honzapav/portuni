@@ -67,9 +67,9 @@ describe("createMirrorWatcher dispatch", () => {
     });
     await watcher.start();
     assert.ok(emit);
-    emit!("/m/wip/a.md");
-    emit!("/m/wip/a.md");
-    emit!("/m/wip/a.md");
+    emit("/m/wip/a.md");
+    emit("/m/wip/a.md");
+    emit("/m/wip/a.md");
     await delay(60);
     watcher.stop();
 
@@ -416,7 +416,7 @@ describe("createMirrorWatcher refresh", () => {
     assert.ok(listener, "watcher subscribed to registry changes on start");
 
     h.mirrors.push({ user_id: "U1", node_id: "N2", local_path: "/m2", registered_at: "" });
-    listener!();
+    listener();
     await delay(40); // notification-triggered refresh is fire-and-forget
     assert.ok(h.watchedRoots.includes("/m2"), "notification triggered a refresh");
 

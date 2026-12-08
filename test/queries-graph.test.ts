@@ -32,9 +32,9 @@ describe("loadGraph", () => {
     const graph = await loadGraph(db);
     const node = graph.nodes.find((n) => n.id === id);
     assert.ok(node);
-    assert.equal(typeof node!.created_at, "string");
-    assert.equal(typeof node!.updated_at, "string");
-    assert.ok(node!.created_at.length > 0);
-    assert.ok(node!.updated_at.length > 0);
+    assert.equal(typeof node.created_at, "string");
+    assert.equal(typeof node.updated_at, "string");
+    assert.ok(node.created_at.length > 0);
+    assert.ok(node.updated_at.length > 0);
   });
 });

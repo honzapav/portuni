@@ -28,8 +28,8 @@ describe("FileTokenStore", () => {
     await store.write("r1", { mode: "service_account", service_account_json: '{"a":1}' });
     const t = await store.read("r1");
     assert.ok(t);
-    assert.equal(t!.mode, "service_account");
-    assert.equal(t!.service_account_json, '{"a":1}');
+    assert.equal(t.mode, "service_account");
+    assert.equal(t.service_account_json, '{"a":1}');
   });
   it("delete removes entry", async () => {
     const store = createFileTokenStore();

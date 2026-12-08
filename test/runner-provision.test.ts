@@ -148,7 +148,7 @@ function provisionCentralFake(nodeId: string): { client: CentralClient; syncInfo
       invalidateSyncInfo() {
       // No cache in this fake.
     },
-    } as Record<string, unknown>,
+    },
     {
       get(target, prop) {
         if (prop in target) return target[prop as string];

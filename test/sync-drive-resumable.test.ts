@@ -64,7 +64,7 @@ function installFake(
       return new Response(JSON.stringify({ id: "M1", name: "big.csv", mimeType: "text/csv", size: "1" }), { status: 200 });
     }
     if (u === SESSION) {
-      const range = headers["content-range"]!;
+      const range = headers["content-range"];
       const status = (): Response =>
         received.length === 0
           ? new Response(null, { status: 308 })

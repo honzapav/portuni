@@ -298,7 +298,7 @@ describe("Fix #2: handleUpdateEvent 404 for event on restricted node", () => {
     });
     assert.equal(row.rows.length, 1, "event should still exist");
     assert.equal(
-      row.rows[0].content as string,
+      row.rows[0].content,
       "test event",
       "event content must not have been changed",
     );
@@ -330,7 +330,7 @@ describe("Fix #2: handleUpdateEvent 404 for event on restricted node", () => {
       sql: "SELECT content FROM events WHERE id = ?",
       args: [eventId],
     });
-    assert.equal(row.rows[0].content as string, "updated by admin");
+    assert.equal(row.rows[0].content, "updated by admin");
   });
 });
 
@@ -518,7 +518,7 @@ describe("Write-path guards: data_sources, tools, responsibilities", () => {
       args: [restrictedNodeId],
     });
     assert.equal(
-      rows.rows[0].cnt as number,
+      rows.rows[0].cnt,
       0,
       "no data source should have been created on the restricted node",
     );
@@ -572,7 +572,7 @@ describe("Write-path guards: data_sources, tools, responsibilities", () => {
       args: [restrictedNodeId],
     });
     assert.equal(rows.rows.length, 1, "exactly one data source should exist on restricted node");
-    assert.equal(rows.rows[0].name as string, "CRM Airtable", "data source name should match");
+    assert.equal(rows.rows[0].name, "CRM Airtable", "data source name should match");
   });
 });
 
@@ -818,7 +818,7 @@ describe("IDOR fixes: FK guards on sync / mirror / move / create", () => {
       args: [],
     });
     assert.equal(
-      rows.rows[0].cnt as number,
+      rows.rows[0].cnt,
       0,
       "no node should have been created under the unseen org",
     );
@@ -843,7 +843,7 @@ describe("IDOR fixes: FK guards on sync / mirror / move / create", () => {
       args: [],
     });
     assert.equal(
-      rows.rows[0].cnt as number,
+      rows.rows[0].cnt,
       1,
       "a node under a visible org should be created",
     );

@@ -21,7 +21,7 @@ function graphNode(over: Partial<GraphNode> & { id: string }): GraphNode {
     pos_x: null,
     pos_y: null,
     ...over,
-  } as GraphNode;
+  };
 }
 
 function detail(over: Partial<NodeDetail> & { id: string }): NodeDetail {
@@ -45,7 +45,7 @@ function detail(over: Partial<NodeDetail> & { id: string }): NodeDetail {
     lifecycle_state: "active",
     health: "on_track",
     ...over,
-  } as unknown as NodeDetail;
+  };
 }
 
 describe("patchGraphNode", () => {

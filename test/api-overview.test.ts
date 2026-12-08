@@ -339,7 +339,7 @@ describe("GET /overview", () => {
     const body = JSON.parse(res.body) as OverviewPayload;
     const visible = body.new_nodes.find((n) => n.id === visibleNodeId);
     assert.ok(visible);
-    assert.equal(visible!.created_by_name, "Solo User");
+    assert.equal(visible.created_by_name, "Solo User");
   });
 
   test("pending access requests appear for manage scope, empty for write scope", async () => {

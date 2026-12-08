@@ -176,6 +176,6 @@ describe("sync run: ordinary pull of an out-of-band remote edit", () => {
     };
     const entry = status.files.find((f) => f.file_id === stored.file_id);
     assert.ok(entry, `expected ${stored.file_id} in sync-status files`);
-    assert.equal(entry!.sync_class, "clean");
+    assert.equal(entry.sync_class, "clean");
   });
 });

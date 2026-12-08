@@ -509,7 +509,7 @@ describe("Claude adapter: message translation", () => {
     if (hookTrigger !== null) {
       const hook = fake.options()?.hooks?.PreCompact?.[0]?.hooks?.[0];
       assert.ok(hook, "PreCompact hook must be registered");
-      await hook!(
+      await hook(
         { hook_event_name: "PreCompact", trigger: hookTrigger, custom_instructions: null, session_id: "s1", transcript_path: "", cwd: "/tmp" } as never,
         undefined,
         { signal: new AbortController().signal },
@@ -584,7 +584,7 @@ describe("Claude adapter: message translation", () => {
       assert.equal(ends.length, 1);
       // #490: the run's brief is its first message, and this turn answered
       // it -- one message, the SDK's own one-result-per-turn default.
-      assert.deepEqual((ends[0] as Extract<CanonicalEvent, { kind: "turn_ended" }>).payload, {
+      assert.deepEqual((ends[0]).payload, {
         run_id: "R1",
         consumed_messages: 1,
       });
@@ -1581,7 +1581,7 @@ describe("Claude adapter: MCP elicitation", () => {
     assert.equal(((await permission) as PermissionResult).behavior, "allow");
     await flushMicrotasks();
     assert.equal(questions().length, 2, "the dialog is shown once the first question is answered");
-    assert.equal((questions()[1] as Extract<CanonicalEvent, { kind: "question" }>).payload.request_id, "el-queued");
+    assert.equal((questions()[1]).payload.request_id, "el-queued");
 
     await handle.answer("el-queued", { by: "U1", value: true, at: new Date().toISOString() });
     assert.deepEqual(await dialog, { action: "accept", content: { confirm: true } });
@@ -1787,7 +1787,7 @@ describe("Claude adapter: close() escalation (end stdin, SIGTERM, SIGKILL)", () 
     const fakeQuery = ((params: { prompt: unknown; options?: Options }) => {
       const spawnSeam = params.options?.spawnClaudeCodeProcess;
       assert.ok(spawnSeam, "the adapter must install spawnClaudeCodeProcess");
-      const child = spawnSeam({ command, args, cwd: process.cwd(), env: process.env as Record<string, string> }) as unknown as import("node:child_process").ChildProcess;
+      const child = spawnSeam({ command, args, cwd: process.cwd(), env: process.env }) as unknown as import("node:child_process").ChildProcess;
       async function* gen(): AsyncGenerator<SDKMessage, void> {
         await new Promise<void>((resolve) => {
           child.once("exit", (code) => {
@@ -2731,7 +2731,7 @@ describe("Claude adapter: coded chat events (#532)", () => {
       requestId: "req-deny",
       toolUseID: "tu-deny",
       signal: new AbortController().signal,
-    } as never)) as PermissionResult;
+    })) as PermissionResult;
     assert.equal(result.behavior, "deny");
     const message = (result as { message: string }).message;
     assert.match(message, /^Target is outside PORTUNI_ROOT/);
@@ -2764,7 +2764,7 @@ describe("Claude adapter: coded chat events (#532)", () => {
       requestId: "req-ask",
       toolUseID: "tu-ask",
       signal: new AbortController().signal,
-    } as never);
+    });
     const question = events.find((e) => "kind" in e && e.kind === "question") as Extract<CanonicalEvent, { kind: "question" }>;
     assert.equal(question.payload.code, "agent_question");
     assert.equal(question.payload.title, "Question from the agent");

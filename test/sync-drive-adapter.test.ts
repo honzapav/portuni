@@ -38,10 +38,10 @@ describe("DriveAdapter REST contract", () => {
     await adapter.list("projects/stan-gws/").catch(() => undefined);
     const search = calls.find((c) => c.url.includes("/files?q="));
     assert.ok(search, "expected a files search call");
-    assert.ok(search!.url.includes("supportsAllDrives=true"));
-    assert.ok(search!.url.includes("includeItemsFromAllDrives=true"));
-    assert.ok(search!.url.includes("driveId=0AXy"));
-    assert.ok(search!.url.includes("corpora=drive"));
+    assert.ok(search.url.includes("supportsAllDrives=true"));
+    assert.ok(search.url.includes("includeItemsFromAllDrives=true"));
+    assert.ok(search.url.includes("driveId=0AXy"));
+    assert.ok(search.url.includes("corpora=drive"));
   });
 
   it("path resolution orders by createdTime so duplicate siblings resolve deterministically", async () => {
@@ -53,8 +53,8 @@ describe("DriveAdapter REST contract", () => {
     const search = calls.find((c) => c.url.includes("/files?q="));
     assert.ok(search, "expected a files search call");
     assert.ok(
-      search!.url.includes("orderBy=createdTime"),
-      `search must pin an order, got ${search!.url}`,
+      search.url.includes("orderBy=createdTime"),
+      `search must pin an order, got ${search.url}`,
     );
   });
 
@@ -250,11 +250,11 @@ describe("DriveAdapter search (fullText contains)", () => {
     const searchTokens: DeviceTokens = { dw: { mode: "service_account", service_account_json: sa } };
     const adapter = createDriveAdapter(searchRemote, searchTokens);
     assert.ok(adapter.search, "Drive adapter must implement search");
-    const hits = await adapter.search!("quarterly budget", { limit: 10 });
+    const hits = await adapter.search("quarterly budget", { limit: 10 });
 
     const search = drive.requests.find((r) => r.url.includes("fullText"));
     assert.ok(search, "expected a fullText files.list call");
-    const url = new URL(search!.url);
+    const url = new URL(search.url);
     assert.equal(url.searchParams.get("q"), "fullText contains 'quarterly budget' and trashed = false");
     assert.equal(url.searchParams.get("supportsAllDrives"), "true");
     assert.equal(url.searchParams.get("includeItemsFromAllDrives"), "true");
@@ -443,8 +443,8 @@ describe("DriveAdapter Unicode normalization of names", () => {
     const adapter = createDriveAdapter(remote, tokens);
     const ref = await adapter.stat(`resources/${NFC_NAME}`);
     assert.ok(ref, "the NFD-named object is the file the NFC path names");
-    assert.equal(ref!.hash, "abc");
-    assert.equal(ref!.path, `resources/${NFC_NAME}`, "the ref carries the caller's path, not Drive's spelling");
+    assert.equal(ref.hash, "abc");
+    assert.equal(ref.path, `resources/${NFC_NAME}`, "the ref carries the caller's path, not Drive's spelling");
     assert.equal((await adapter.get(`resources/${NFC_NAME}`)).toString(), "bytes");
   });
 

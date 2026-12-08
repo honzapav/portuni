@@ -756,7 +756,7 @@ describe("agent-router: sessions/tasks", () => {
     const events = await content.listEvents(session.id);
     const error = events.find((e) => e.kind === "error");
     assert.ok(error, "the provider message must be in the transcript");
-    const payload = JSON.parse(error!.payload) as { class: string; message: string };
+    const payload = JSON.parse(error.payload) as { class: string; message: string };
     assert.equal(payload.class, "provider");
     assert.match(payload.message, /spend limit/);
     assert.equal(events.some((e) => e.kind === "handoff"), false, "no handoff event (#497)");
@@ -783,9 +783,9 @@ describe("agent-router: sessions/tasks", () => {
     assert.equal(stored?.handoff_hash ?? null, null);
     assert.deepEqual(fake.registered, [], "nothing registered on central");
     assert.deepEqual(fake.scopeReads, [], "no summary, so no scope read");
-    const mirrorRoot = await getMirrorPath(stored!.user_id, NODE_ID);
+    const mirrorRoot = await getMirrorPath(stored.user_id, NODE_ID);
     assert.ok(mirrorRoot, "the task's mirror exists on this device");
-    await assert.rejects(() => readFile(join(mirrorRoot!, `wip/sessions/${session.id}-handoff.md`), "utf8"));
+    await assert.rejects(() => readFile(join(mirrorRoot, `wip/sessions/${session.id}-handoff.md`), "utf8"));
   });
 
   // #427: Předat in a sync agent writes the SAME summary the
@@ -811,9 +811,9 @@ describe("agent-router: sessions/tasks", () => {
     assert.ok(stored?.handoff_path, "Předat records the handoff on central");
     assert.deepEqual(fake.scopeReads, [session.id], "the summary reads the session's scope from central");
 
-    const mirrorRoot = await getMirrorPath(stored!.user_id, NODE_ID);
+    const mirrorRoot = await getMirrorPath(stored.user_id, NODE_ID);
     assert.ok(mirrorRoot, "the task's mirror must exist on this device");
-    const content = await readFile(join(mirrorRoot!, stored!.handoff_path!), "utf8");
+    const content = await readFile(join(mirrorRoot, stored.handoff_path), "utf8");
     assert.match(content, /## Write scope\n- N1/);
     assert.match(content, /## Read scope\n- N1\n- N2/);
     assert.doesNotMatch(content, /## Write scope\n\(none\)/);
@@ -1048,7 +1048,7 @@ describe("agent-router: sessions/tasks", () => {
     // the transcript is in this device's content.db, never on central.
     assert.equal(stored?.handoff_inline ?? null, null);
 
-    const mirrorRoot = await getMirrorPath(stored!.user_id, NODE_ID);
+    const mirrorRoot = await getMirrorPath(stored.user_id, NODE_ID);
     const onDisk = await readFile(join(mirrorRoot!, body.handoff_path), "utf8");
     assert.match(onDisk, /portuni:server-handoff reason=handoff/);
     assert.deepEqual(fake.registered, [{ nodeId: NODE_ID, relPath: body.handoff_path }]);
@@ -1256,7 +1256,7 @@ describe("agent-router: sessions/tasks", () => {
     // either thread's content.
     const runStart = adapter.getLastRunStart();
     assert.equal(runStart?.runId, run.id);
-    assert.ok(runStart!.orientation.includes(fileContent));
+    assert.ok(runStart.orientation.includes(fileContent));
     assert.equal(fake.sessions.get(session.id)?.handoff_inline ?? null, null);
     const newEvents = await content.listEvents(session.id);
     assert.ok(newEvents.some((e) => e.kind === "run_started"));

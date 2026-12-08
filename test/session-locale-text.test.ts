@@ -225,7 +225,7 @@ function centralFetch(): typeof fetch {
     };
     await routeApiRequest(req, res, url, identity);
     return new Response(body || null, { status, headers: { "content-type": "application/json" } });
-  }) as typeof fetch;
+  });
 }
 
 describe("default thread name in the request's language (#539)", () => {

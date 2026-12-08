@@ -159,7 +159,7 @@ describe("touchSession", () => {
     await touchSession(db, row.id);
     const fetched = await getSession(db, row.id);
     assert.ok(fetched);
-    assert.ok(new Date(fetched!.last_active_at).getTime() >= new Date(row.last_active_at).getTime());
+    assert.ok(new Date(fetched.last_active_at).getTime() >= new Date(row.last_active_at).getTime());
   });
 });
 

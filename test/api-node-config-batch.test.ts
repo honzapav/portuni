@@ -77,7 +77,7 @@ describe("POST /nodes/config-batch", () => {
     await addDataSource(db, SOLO, { node_id: projectId, name: "CRM", kind: "database" } as Parameters<typeof addDataSource>[2]);
   });
 
-  after(() => setDbForTesting(null as unknown as DbClient));
+  after(() => setDbForTesting(null));
 
   it("answers every known node's orientation and data sources in one request; unknown ids are left out", async () => {
     const res = await call("POST", "/nodes/config-batch", { node_ids: [projectId, "01NOPE0000000000000000000", orgId] });

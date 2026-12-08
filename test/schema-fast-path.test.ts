@@ -26,7 +26,7 @@ function counting(db: Client): { db: Client; calls: () => number; reset: () => v
       }
       return typeof v === "function" ? v.bind(t) : v;
     },
-  }) as Client;
+  });
   return { db: proxy, calls: () => n, reset: () => { n = 0; } };
 }
 

@@ -35,7 +35,7 @@ describe("KeychainTokenStore (macOS)", { skip: !enabled }, () => {
     await store.write(REMOTE, { mode: "oauth", refresh_token: "rt" });
     const got = await store.read(REMOTE);
     assert.ok(got);
-    assert.equal(got!.refresh_token, "rt");
+    assert.equal(got.refresh_token, "rt");
     await store.delete(REMOTE);
     assert.equal(await store.read(REMOTE), null);
   });

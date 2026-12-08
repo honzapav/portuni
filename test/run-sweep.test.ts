@@ -295,8 +295,8 @@ describe("sweepOrphanedRuns in central mode (#393, #458)", () => {
     // suspended, and no summary rode along with either patch.
     const patched = central.patches.find(([id]) => id === session.id);
     assert.ok(patched, "the record patch must go to the central server");
-    assert.equal(patched![1].state, "suspended");
-    assert.equal(patched![1].handoff_path ?? null, null, "a lost device leaves no handoff");
+    assert.equal(patched[1].state, "suspended");
+    assert.equal(patched[1].handoff_path ?? null, null, "a lost device leaves no handoff");
     assert.deepEqual(central.summaries, [], "the central server never receives a summary");
 
     const runs = await localStore.listRuns(session.id);

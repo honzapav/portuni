@@ -98,14 +98,14 @@ describe("startSyncJob / getSyncJob / getCurrentSyncJob (domain)", () => {
     await waitUntil(() => getSyncJob(SOLO_USER, started.id)?.status === "done");
     const finished = getSyncJob(SOLO_USER, started.id);
     assert.ok(finished);
-    assert.equal(finished!.completed, 1);
-    assert.equal(finished!.errored, 0);
-    assert.equal(finished!.nodes[0].status, "done");
+    assert.equal(finished.completed, 1);
+    assert.equal(finished.errored, 0);
+    assert.equal(finished.nodes[0].status, "done");
     // "a.md" was written straight into the mirror, never registered -- the
     // run's untracked-adoption pass picks it up (registerLocalFile + push),
     // not the push_candidates loop (that's for files already tracked).
-    assert.ok(finished!.nodes[0].result?.adopted.some((f) => f.filename === "a.md"));
-    assert.ok(finished!.finished_at);
+    assert.ok(finished.nodes[0].result?.adopted.some((f) => f.filename === "a.md"));
+    assert.ok(finished.finished_at);
   });
 
   it("getCurrentSyncJob reattaches to a running job, then returns null once it finishes", async () => {

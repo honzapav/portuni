@@ -92,7 +92,7 @@ describe("portuni_session_suspend", () => {
     assert.equal(payload.state, "suspended");
     assert.equal(payload.handoff_path, `wip/sessions/${session.id}-handoff.md`);
 
-    const onDisk = await readFile(join(mirrorRoot, payload.handoff_path as string), "utf8");
+    const onDisk = await readFile(join(mirrorRoot, payload.handoff_path), "utf8");
     assert.equal(onDisk, "# Handoff\nDone with A, next is B.");
 
     const fetched = await getSession(shared.db, session.id);

@@ -297,7 +297,7 @@ describe("main and githubGet", () => {
       const key = `GET ${path}`;
       if (!(key in fx)) return new Response("not found", { status: 404 });
       return new Response(JSON.stringify(fx[key]), { status: 200 });
-    }) as typeof fetch;
+    });
   }
 
   it("works without a token (public repository) and exits 0", async () => {

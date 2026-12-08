@@ -75,7 +75,7 @@ describe("buildContextPayload at depth 0", () => {
     assert.equal(payload.root.goal, "G");
     assert.equal(payload.root.lifecycle_state, "in_progress");
     assert.ok(payload.root.owner);
-    assert.equal(payload.root.owner!.name, "Honza");
+    assert.equal(payload.root.owner.name, "Honza");
     assert.equal(payload.root.responsibilities.length, 2);
     const r1 = payload.root.responsibilities.find(
       (r: { title: string; assignees: { name: string }[] }) => r.title === "R1",

@@ -13,7 +13,7 @@ describe("migration 020 nodes.access_mode", () => {
     const info = await db.execute("PRAGMA table_info(nodes)");
     const col = info.rows.find((r) => r.name === "access_mode");
     assert.ok(col, "access_mode column must exist");
-    assert.equal(col!.notnull, 1);
+    assert.equal(col.notnull, 1);
 
     await db.execute({
       sql: "INSERT INTO nodes (id, type, name, sync_key, created_by) VALUES (?, 'project', 'n', ?, 'U1')",

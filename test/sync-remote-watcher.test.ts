@@ -298,7 +298,7 @@ describe("applyRemoteChanges", () => {
       plan: planRemoteChanges([upsert(path, sha(second))], nodes).planned,
     });
     assert.equal(res.refreshed.length, 1);
-    assert.equal((await recordRow(db, path))!.current_remote_hash, sha(second));
+    assert.equal((await recordRow(db, path)).current_remote_hash, sha(second));
 
     const again = await applyRemoteChanges(db, {
       userId: "U1",
@@ -324,7 +324,7 @@ describe("applyRemoteChanges", () => {
       adapter: backend,
       plan: planRemoteChanges([upsert(path, sha(body))], nodes).planned,
     });
-    const fileId = (await recordRow(db, path))!.id as string;
+    const fileId = (await recordRow(db, path)).id as string;
 
     backend.objects.delete(path);
     const res = await applyRemoteChanges(db, {
@@ -395,8 +395,8 @@ describe("a change correlated by file id", () => {
     });
     assert.equal(res.adopted.length, 1);
     const row = await recordRow(db, OLD);
-    assert.equal(row!.remote_file_id, "drive-1");
-    return row!.id as string;
+    assert.equal(row.remote_file_id, "drive-1");
+    return row.id as string;
   }
 
   async function fileRows(db: DbClient) {
@@ -482,7 +482,7 @@ describe("a change correlated by file id", () => {
     assert.equal(rows[0].id, fileId, "the record keeps its id");
     assert.equal(rows[0].remote_path, NEW);
     assert.equal(rows[0].current_remote_hash, sha(BODY));
-    assert.equal((await recordRow(db, NEW))!.filename, "novy.md");
+    assert.equal((await recordRow(db, NEW)).filename, "novy.md");
     // A relocation is a move, not a deletion: no delete tombstone, and the
     // sync_move row is what tells a device to drop its stale local copy.
     const audit = await db.execute("SELECT action FROM audit_log WHERE action IN ('sync_delete_remote', 'sync_move')");
@@ -1288,7 +1288,7 @@ describe("end to end: a watched change reads as pull on a device", () => {
     const localPath = join(mirrorRoot, "wip", "a.md");
     const st = await stat(localPath);
     await upsertFileState({
-      file_id: (await recordRow(db, path))!.id as string,
+      file_id: (await recordRow(db, path)).id as string,
       last_synced_hash: sha(local),
       last_synced_at: new Date().toISOString(),
       cached_local_hash: sha(local),
