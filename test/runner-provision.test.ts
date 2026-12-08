@@ -17,6 +17,7 @@ import { makeSharedDb } from "./helpers/shared-db.js";
 import { provisionRun } from "../apps/server/domain/runner/provision.js";
 import { createProvisionRunCentral } from "../apps/server/domain/runner/provision-central.js";
 import type { CentralClient } from "../apps/server/domain/sync/central/client.js";
+import { unusedCentralClient } from "./helpers/fake-central.js";
 import type { NodeSyncInfo } from "../apps/server/domain/sync/sync-remote-api.js";
 import { listUserMirrors } from "../apps/server/domain/sync/mirror-registry.js";
 import { resetLocalDbForTests } from "../apps/server/domain/sync/local-db.js";
@@ -133,32 +134,22 @@ function provisionCentralFake(nodeId: string): { client: CentralClient; syncInfo
     files: [],
     deleted: [],
   };
-  const client = new Proxy(
-    {
-      async syncInfo(id: string) {
-        syncInfoCalls.push(id);
-        return info;
-      },
-      async dataSources() {
-        return [];
-      },
-      async orientation() {
-        return null;
-      },
-      invalidateSyncInfo() {
+  const client: CentralClient = {
+    ...unusedCentralClient(),
+    async syncInfo(id: string) {
+      syncInfoCalls.push(id);
+      return info;
+    },
+    async dataSources() {
+      return [];
+    },
+    async orientation() {
+      return null;
+    },
+    invalidateSyncInfo() {
       // No cache in this fake.
     },
-    },
-    {
-      get(target, prop) {
-        if (prop in target) return target[prop as string];
-        if (prop === "then") return undefined;
-        return () => {
-          throw new Error(`CentralClient.${String(prop)} not used in this test`);
-        };
-      },
-    },
-  ) as unknown as CentralClient;
+  };
   return { client, syncInfoCalls };
 }
 

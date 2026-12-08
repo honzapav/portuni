@@ -10,7 +10,7 @@
 
 import { describe, it, before, after, mock } from "node:test";
 import assert from "node:assert/strict";
-import { createServer, type Server } from "node:http";
+import { createServer, type IncomingMessage, type ServerResponse, type Server } from "node:http";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { existsSync } from "node:fs";
@@ -124,7 +124,10 @@ function startStubCentral(): Promise<StubCentral> {
   const seenUrls: string[] = [];
   let openGets = 0;
   let lastHeaders: Record<string, string | string[] | undefined> = {};
-  const httpServer = createServer(async (req, res) => {
+  // The test server's handler is async; node:http ignores its return value,
+  // so the promise is deliberately not awaited (a rejection still surfaces as
+  // an unhandled rejection, as before).
+  const handleRequest = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     seenUrls.push(req.url ?? "");
     lastHeaders = req.headers;
     if (req.method === "GET") {
@@ -252,6 +255,9 @@ function startStubCentral(): Promise<StubCentral> {
       transport = t;
     }
     await transport.handleRequest(req, res, body);
+  };
+  const httpServer = createServer((req, res) => {
+    void handleRequest(req, res);
   });
   return new Promise((resolve) => {
     httpServer.listen(0, "127.0.0.1", () => {

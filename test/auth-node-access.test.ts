@@ -558,9 +558,9 @@ test("batch resolution matches per-node resolveAccessChain across every chain sh
       );
     }
 
-    assert.deepEqual(await filterVisibleNodeIds(db, who, ids), expectedVisible, `filterVisibleNodeIds ${who.globalScope}/${who.groupIds}`);
-    assert.deepEqual(await visibilityWithRestriction(db, who, ids), expectedFlags, `visibilityWithRestriction ${who.globalScope}/${who.groupIds}`);
-    assert.deepEqual(await classifyNodeVisibility(db, who, ids), expectedClass, `classifyNodeVisibility ${who.globalScope}/${who.groupIds}`);
+    assert.deepEqual(await filterVisibleNodeIds(db, who, ids), expectedVisible, `filterVisibleNodeIds ${who.globalScope}/${who.groupIds.join(",")}`);
+    assert.deepEqual(await visibilityWithRestriction(db, who, ids), expectedFlags, `visibilityWithRestriction ${who.globalScope}/${who.groupIds.join(",")}`);
+    assert.deepEqual(await classifyNodeVisibility(db, who, ids), expectedClass, `classifyNodeVisibility ${who.globalScope}/${who.groupIds.join(",")}`);
   }
 });
 

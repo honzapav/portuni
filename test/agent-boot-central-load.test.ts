@@ -9,6 +9,7 @@ import { mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { CentralClient } from "../apps/server/domain/sync/central/client.js";
+import { unusedCentralClient } from "./helpers/fake-central.js";
 import type { NodeSyncInfo } from "../apps/server/domain/sync/sync-remote-api.js";
 import {
   listUntrackedLocalCentral,
@@ -26,14 +27,16 @@ import { resetLocalDbForTests } from "../apps/server/domain/sync/local-db.js";
 function infoFor(id: string): NodeSyncInfo {
   return {
     node: { id, type: "project", name: id, sync_key: id.toLowerCase(), org_sync_key: "org" },
-    remote: null,
+    remote_name: null,
     files: [],
-  } as unknown as NodeSyncInfo;
+    deleted: [],
+  };
 }
 
 function countingClient(known: Set<string>) {
   const calls = { batch: [] as number[], single: 0 };
-  const client = {
+  const client: CentralClient = {
+    ...unusedCentralClient(),
     async syncInfoBatch(ids: string[]) {
       calls.batch.push(ids.length);
       return ids.filter((id) => known.has(id)).map(infoFor);
@@ -42,7 +45,7 @@ function countingClient(known: Set<string>) {
       calls.single++;
       throw new Error("syncInfo must not be called when preloaded");
     },
-  } as unknown as CentralClient;
+  };
   return { client, calls };
 }
 

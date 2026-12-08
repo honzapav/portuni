@@ -33,6 +33,7 @@ import { CentralHttpError, type CentralClient } from "../apps/server/domain/sync
 import { isErrorCode } from "../apps/server/shared/error-codes.js";
 import type { RequestIdentity } from "../apps/server/auth/request-identity.js";
 import type { SessionRow } from "../apps/server/shared/types.js";
+import { unusedCentralClient } from "./helpers/fake-central.js";
 
 const identity: RequestIdentity = {
   userId: "U1",
@@ -271,7 +272,8 @@ describe("team workspace: central errors reach the agent router's response (#531
     if (savedRoot !== undefined) process.env.PORTUNI_WORKSPACE_ROOT = savedRoot;
   });
 
-  const fakeCentral = {
+  const fakeCentral: CentralClient = {
+    ...unusedCentralClient(),
     async putFileRaw(): Promise<never> {
       throw new CentralHttpError("file changed on the remote: wip/a.md", 409, "CONFLICT", "v2", { path: "wip/a.md" });
     },
@@ -282,7 +284,7 @@ describe("team workspace: central errors reach the agent router's response (#531
       if (fileId === "F-uncoded") throw new CentralHttpError("not found", 404);
       throw new CentralHttpError(`file ${fileId} not found`, 404, "FILE_NOT_FOUND", undefined, { fileId, nodeId });
     },
-  } as unknown as CentralClient;
+  };
   const route = createAgentRouter(fakeCentral, { sessionRuntime: fakeRuntime });
 
   async function call(method: string, path: string, body?: unknown): Promise<{ status: number; body: Record<string, unknown> }> {

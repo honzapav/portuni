@@ -32,6 +32,7 @@ import { remoteSweep } from "../apps/server/domain/sync/remote-sweep.js";
 import { RemoteWatchLoop } from "../apps/server/boot/remote-watch.js";
 import { statusScanCentral } from "../apps/server/domain/sync/central/engine-central.js";
 import type { CentralClient } from "../apps/server/domain/sync/central/client.js";
+import { unusedCentralClient } from "./helpers/fake-central.js";
 import type { NodeSyncInfo } from "../apps/server/domain/sync/sync-remote-api.js";
 import type {
   FileAdapter,
@@ -1300,7 +1301,8 @@ describe("end to end: a watched change reads as pull on a device", () => {
 
     // Central's syncInfo is fed straight from the `files` rows the watcher
     // maintains -- the same thing statusScanCentral classifies on.
-    const central = {
+    const central: CentralClient = {
+      ...unusedCentralClient(),
       async syncInfo(): Promise<NodeSyncInfo> {
         const r = await db.execute({
           sql: `SELECT id, filename, status, remote_path, current_remote_hash, is_native_format
@@ -1328,7 +1330,7 @@ describe("end to end: a watched change reads as pull on a device", () => {
           deleted: [],
         };
       },
-    } as unknown as CentralClient;
+    };
 
     // Baseline: the device's copy is what the remote holds.
     let scan = await statusScanCentral(central, { userId: "U1", nodeId });

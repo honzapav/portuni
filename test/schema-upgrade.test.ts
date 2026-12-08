@@ -68,14 +68,14 @@ describe("ensureSchemaOn against an older database", () => {
 
     assert.equal(await columnExists(db, "audit_log", "audit_node_id"), true);
     assert.equal(await indexExists(db, "idx_audit_file_node_ts"), true);
-    db.close();
+    await db.close();
   });
 
   it("creates idx_audit_file_node_ts on a fresh install too", async () => {
     const db = await openTestDb("libsql");
     await ensureSchemaOn(db);
     assert.equal(await indexExists(db, "idx_audit_file_node_ts"), true);
-    db.close();
+    await db.close();
   });
 
   it("keeps every DDL statement applicable to a database at the previous version", async () => {
@@ -88,6 +88,6 @@ describe("ensureSchemaOn against an older database", () => {
     for (const sql of [...DDL, ...DDL_MIGRATION_006]) {
       await db.execute(sql);
     }
-    db.close();
+    await db.close();
   });
 });

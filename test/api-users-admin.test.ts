@@ -227,7 +227,7 @@ describe("Users: listing + invite (Task 6)", () => {
     await assert.rejects(
       () => inviteUser(racyDb, raceEmail),
       (err: unknown) => {
-        assert.ok(err instanceof UserExistsError, `expected UserExistsError, got ${err}`);
+        assert.ok(err instanceof UserExistsError, `expected UserExistsError, got ${String(err)}`);
         assert.equal((err).email, raceEmail);
         return true;
       },

@@ -24,6 +24,7 @@ import { isProcessAlive } from "../apps/server/domain/runner/process-liveness.js
 import { getSession } from "../apps/server/domain/sessions.js";
 import { CentralSessionStore } from "../apps/server/domain/runner/store-central.js";
 import type { CentralClient } from "../apps/server/domain/sync/central/client.js";
+import { unusedCentralClient } from "./helpers/fake-central.js";
 import type { PatchRunInput, PatchSessionInput } from "../apps/server/domain/runner/store.js";
 import { makeSharedDb, type SharedDb } from "./helpers/shared-db.js";
 import { clearTestContentDb, installTestContentDb } from "./helpers/content-db.js";
@@ -57,6 +58,7 @@ class FakeCentralRecords {
   constructor(db: SharedDb["db"]) {
     const store = new DbSessionStore(db);
     this.client = {
+      ...unusedCentralClient(),
       getSessionRecord: (id: string) => store.getSession(id),
       patchSessionRecord: (id: string, patch: PatchSessionInput) => {
         const carried = patch as { brief?: unknown; handoff_inline?: unknown };
@@ -69,7 +71,7 @@ class FakeCentralRecords {
       },
       listSessionRuns: (sessionId: string) => store.listRuns(sessionId),
       patchSessionRun: (_sessionId: string, runId: string, patch: PatchRunInput) => store.patchRun(runId, patch),
-    } as unknown as CentralClient;
+    };
   }
 }
 

@@ -18,7 +18,7 @@ const { privateKey: pk } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const sa = JSON.stringify({
   type: "service_account",
   client_email: "sa@proj.iam.gserviceaccount.com",
-  private_key: pk.export({ type: "pkcs8", format: "pem" }) as string,
+  private_key: pk.export({ type: "pkcs8", format: "pem" } as const),
   token_uri: "https://oauth2.googleapis.com/token",
 });
 const remote: RemoteConfig = { name: "dw", type: "gdrive", config: { shared_drive_id: "0AXy" } };

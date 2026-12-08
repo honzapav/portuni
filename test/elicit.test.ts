@@ -137,10 +137,10 @@ describe("createElicitor: capability-present dialog path", () => {
 function timingOutServer(recorded: { timeoutMs?: number }): ElicitCapableServer {
   return {
     getClientCapabilities: () => ({ elicitation: {} }),
-    elicitInput: (async (_params: unknown, options?: { timeout?: number }) => {
+    elicitInput: async (_params: unknown, options?: { timeout?: number }) => {
       recorded.timeoutMs = options?.timeout;
       throw new McpError(ErrorCode.RequestTimeout, "Request timed out");
-    }) as ElicitCapableServer["elicitInput"],
+    },
   };
 }
 
@@ -205,9 +205,10 @@ describe("elicitation deadline (#409)", () => {
     const recorded: { timeoutMs?: number } = {};
     const fake = timingOutServer(recorded);
     const server = new McpServer({ name: "elicit-timeout-test", version: "0.0.1" }, {});
-    // createElicitor reads server.server; swap in the stub so no real
+    // createElicitor reads server.server; stub its two methods so no real
     // transport (and no real clock) is involved.
-    (server as unknown as { server: ElicitCapableServer }).server = fake;
+    server.server.getClientCapabilities = fake.getClientCapabilities;
+    server.server.elicitInput = fake.elicitInput;
     const outcome = await createElicitor(server).confirm("Allow this?");
     assert.equal(outcome, "timeout");
     assert.equal(recorded.timeoutMs, ELICIT_TIMEOUT_MS);

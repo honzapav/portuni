@@ -11,7 +11,7 @@ import { resetSaTokenCacheForTests } from "../apps/server/domain/sync/drive-sa-a
 import { FakeDrive } from "./helpers/fake-drive.js";
 
 const { privateKey: pk } = generateKeyPairSync("rsa", { modulusLength: 2048 });
-const PRIVATE_KEY_PEM = pk.export({ type: "pkcs8", format: "pem" }) as string;
+const PRIVATE_KEY_PEM = pk.export({ type: "pkcs8", format: "pem" } as const);
 const sa = JSON.stringify({
   type: "service_account",
   client_email: "sa@proj.iam.gserviceaccount.com",
