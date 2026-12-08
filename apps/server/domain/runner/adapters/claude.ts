@@ -9,7 +9,7 @@
 // an async iterable this module feeds via a small push queue, never a plain
 // string, even for a brief-only fresh run.
 
-import { execFile as nodeExecFile } from "node:child_process";
+import { execFile as nodeExecFile, type ExecFileOptions } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { spawn as nodeSpawn } from "node:child_process";
 import { access, readFile, stat } from "node:fs/promises";
@@ -93,7 +93,13 @@ const DEFAULT_CLOSE_TIMEOUT_MS = 10_000;
 const DEFAULT_CLOSE_GRACE_MS = 2_000;
 const DEFAULT_CLOSE_TERM_MS = 5_000;
 
-type ExecFile = typeof nodeExecFile;
+// The one execFile form the adapter calls: options and a string callback.
+type ExecFile = (
+  file: string,
+  args: readonly string[],
+  options: ExecFileOptions,
+  callback: (error: Error | null, stdout: string, stderr: string) => void,
+) => unknown;
 type SdkQuery = typeof sdkQuery;
 
 export interface CreateClaudeAdapterDeps {
