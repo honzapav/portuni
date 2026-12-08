@@ -19,7 +19,7 @@
     "gen:resources": "node scripts/gen-mcp-resources.mjs",
     "i18n:types": "i18next-cli types",
     "i18n:check": "scripts/i18n-check.sh",
-    "qa": "npm run lint:strict && npm run typecheck && npm test && npm run build",
+    "qa": "npm run lint:strict && npm run lint:types && npm run typecheck && npm test && npm run build",
     "backup": "varlock run -- node --import tsx scripts/backup-turso.ts",
     "build:sidecar": "node scripts/build-sidecar.mjs",
     "prepare": "simple-git-hooks || true"

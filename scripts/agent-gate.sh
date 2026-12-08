@@ -4,16 +4,15 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-echo "== server: lint, typecheck, test, build"
+echo "== server: lint, type-aware lint, typecheck, test, build"
 npm run qa
 
 # The PGlite run of the same suite (npm run test:pglite, ~10 min under the
 # container's concurrency cap) is CI's job on every PR; a schema or query
 # change still runs it here by hand before the PR claims both drivers.
 
-echo "== type-aware lint (oxlint) and its vendored rules"
+echo "== vendored oxlint rules (the type-aware lint runs in qa)"
 npm run test:lint-rules
-npm run lint:types
 
 echo "== i18n: catalog types, status, unused keys, extract, lint, no text outside the catalog"
 npm run i18n:check
