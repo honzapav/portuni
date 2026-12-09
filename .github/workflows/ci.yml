@@ -5,47 +5,40 @@ on:
     branches: [main]
   pull_request:
 
-permissions:
-  contents: read
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  server:
-    name: Server (lint, typecheck, test, build)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - run: npm run lint:strict
-      - run: npx tsc --noEmit
-      - run: npm run i18n:check
-      - run: npm test
-      - run: npm run test:pglite
-      - run: npm run build
-
-  lint-types:
-    # Type-aware Oxlint (.oxlintrc.json). It type-checks every workspace, so
-    # each one needs its own install, as in the app and docs jobs.
-    name: Lint (type-aware, oxlint)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            apps/web/package-lock.json
-            sites/docs/package-lock.json
-            sites/marketing/package-lock.json
-      # The same install the pre-push hook does on a fresh worktree.
-      - run: npm run setup
-      - run: npm run test:lint-rules
-      - run: npm run lint:types
+  # Standard CI (honzapav/ci-recipe): install, Biome, typecheck, tests, the
+  # server and web builds, type-aware Oxlint, and the security scans Gitleaks,
+  # Semgrep and zizmor. Type-aware Oxlint type-checks every workspace, so the
+  # install is the same one the pre-push hook does on a fresh worktree
+  # (scripts/setup-deps.sh). The web resolves i18next from the root install:
+  # the repo holds one copy, shared with the server's catalog module
+  # (apps/web/.npmrc).
+  ci:
+    name: CI
+    permissions:
+      contents: read
+    uses: honzapav/ci-recipe/.github/workflows/ci.yml@2efae2cc37499efc838250c7a0c3113e21820f18 # v1.1.0
+    with:
+      node-version: '24'
+      install-command: npm run setup
+      cache-dependency-path: |
+        package-lock.json
+        apps/web/package-lock.json
+        sites/docs/package-lock.json
+        sites/marketing/package-lock.json
+      biome-args: --error-on-warnings
+      typecheck-command: npm run typecheck
+      test-command: npm test && npm run test:pglite && npm run i18n:check && npm run test:lint-rules
+      build-command: npm run build && npx --prefix apps/web tsc -b apps/web --noEmit && npm --prefix apps/web run build
+      # The repo's own gate (job fallow below) also fails on duplication the
+      # PR introduces, which Fallow's own verdict only warns about.
+      fallow: false
 
   fallow:
     # Unused code and duplication the PR introduces fail; complexity is
@@ -53,45 +46,34 @@ jobs:
     name: Fallow (changed code)
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v7
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+          package-manager-cache: false
       - env:
           BASE_REF: ${{ github.base_ref }}
         run: scripts/fallow-gate.sh "origin/$BASE_REF"
 
-  app:
-    name: App (typecheck, build)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            apps/web/package-lock.json
-      # The web resolves i18next from the root install: the repo holds one
-      # copy, shared with the server's catalog module (apps/web/.npmrc).
-      - run: npm ci
-      - run: npm ci --prefix apps/web
-      - run: npx --prefix apps/web tsc -b apps/web --noEmit
-      - run: npm --prefix apps/web run build
-
   desktop:
     name: Desktop (cargo test, clippy)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           components: clippy, rustfmt
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: apps/desktop
       - name: Install Tauri Linux dependencies
@@ -112,9 +94,13 @@ jobs:
   docs:
     name: Docs site (build)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm

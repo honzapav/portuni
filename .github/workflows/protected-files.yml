@@ -1,0 +1,19 @@
+name: Protected files
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions: {}
+
+concurrency:
+  group: protected-files-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  guard:
+    name: Guard
+    permissions:
+      contents: read
+      pull-requests: write # only the recipe's Revoke approval job
+    uses: honzapav/ci-recipe/.github/workflows/protected-files.yml@2efae2cc37499efc838250c7a0c3113e21820f18 # v1.1.0

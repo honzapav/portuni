@@ -248,9 +248,10 @@ These cannot be set from code; the maintainer enables them in the
 GitHub repo Settings UI:
 
 1. **Branch protection on `main`.** Require pull request before
-   merging; require status checks `Server (lint, typecheck, test,
-   build)`, `App (typecheck, build)`, and `PR title` (added below) to
-   be green; require linear history; tick "Include administrators".
+   merging; require status checks `CI / Build and test`,
+   `CI / Secrets (Gitleaks)`, `CI / SAST (Semgrep)`,
+   `CI / Workflows (zizmor)`, `Desktop (cargo test, clippy)`,
+   `Docs site (build)` and `PR title` (added below) to be green; require linear history; tick "Include administrators".
 2. **Squash merges only.** Repo Settings → Pull Requests → enable
    "Allow squash merging", disable "Allow merge commits" and "Allow
    rebase merging". Default commit message: "Pull request title". This

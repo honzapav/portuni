@@ -1,0 +1,37 @@
+{
+  "$comment": "Protected paths for honzapav/ci-recipe (protected-files.yml), read from the base branch. Migrations are code arrays that grow in place, so they need approval rather than immutable; the server deploy (deploy/ and what it bundles), desktop release and signing config (tauri.conf.json runs beforeBuildCommand in the release job that holds the signing secrets, so it needs approval as a whole), auth and desktop capabilities, the CI gate scripts and the repo's other .github config need the label; package.json only for its scripts and git hooks.",
+  "approval": [
+    "apps/server/infra/migrations/**",
+    "apps/server/infra/schema-migrations.ts",
+    ".github/CODEOWNERS",
+    ".github/dependabot.yml",
+    "deploy/**",
+    "scripts/backup-turso.ts",
+    "scripts/backup-turso.sh",
+    "apps/server/infra/backup.ts",
+    "apps/desktop/tauri.conf.json",
+    "apps/desktop/tauri.release.conf.json",
+    "apps/desktop/Entitlements.plist",
+    "apps/desktop/capabilities/**",
+    "scripts/build-sidecar.mjs",
+    "scripts/build-signed.sh",
+    "scripts/release-rollout.sh",
+    "scripts/verify-app-bundle.sh",
+    "release-please-config.json",
+    "apps/server/auth/**",
+    "scripts/fallow-gate.sh",
+    "scripts/agent-gate.sh",
+    "scripts/setup-deps.sh",
+    "apps/web/.npmrc"
+  ],
+  "shrinkOnly": [
+    {
+      "path": "package.json",
+      "key": "scripts"
+    },
+    {
+      "path": "package.json",
+      "key": "simple-git-hooks"
+    }
+  ]
+}
