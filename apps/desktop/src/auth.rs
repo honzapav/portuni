@@ -992,18 +992,24 @@ mod tests {
 
     /// A loopback HTTP server for `connections` requests, each on its own
     /// thread: 401 unless the request carries `Bearer {good_jwt}`, then 200.
-    /// Hands back every request's head.
+    /// The first `hold` requests get no reply until all `hold` have arrived,
+    /// so they are all in flight before any of them sees its 401 (a request
+    /// that starts after a refresh finished may refresh again). Hands back
+    /// every request's head.
     fn jwt_server(
         connections: usize,
+        hold: usize,
         good_jwt: &'static str,
     ) -> (String, std::thread::JoinHandle<Vec<String>>) {
         use std::io::{Read, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let handle = std::thread::spawn(move || {
+            let held = std::sync::Arc::new(std::sync::Barrier::new(hold));
             let mut workers = Vec::new();
-            for _ in 0..connections {
+            for i in 0..connections {
                 let (mut sock, _) = listener.accept().unwrap();
+                let held = (i < hold).then(|| held.clone());
                 workers.push(std::thread::spawn(move || {
                     let mut buf = Vec::new();
                     let mut chunk = [0u8; 1024];
@@ -1015,6 +1021,9 @@ mod tests {
                         buf.extend_from_slice(&chunk[..n]);
                     }
                     let head = String::from_utf8_lossy(&buf).to_lowercase();
+                    if let Some(held) = held {
+                        held.wait();
+                    }
                     let status = if head.contains(&format!("authorization: bearer {good_jwt}")) {
                         200
                     } else {
@@ -1039,7 +1048,7 @@ mod tests {
         use std::sync::atomic::{AtomicUsize, Ordering};
         use std::sync::{Arc, Mutex};
         let connections = if refresh_ok { 2 * n } else { n };
-        let (url, server) = jwt_server(connections, "new-jwt");
+        let (url, server) = jwt_server(connections, n, "new-jwt");
         let gate = RefreshGate::default();
         let stored = Arc::new(Mutex::new("old-jwt".to_string()));
         let refreshes = Arc::new(AtomicUsize::new(0));
@@ -1112,7 +1121,7 @@ mod tests {
     /// stored one and does not refresh.
     #[test]
     fn a_401_for_a_replaced_jwt_retries_without_refreshing() {
-        let (url, server) = jwt_server(2, "new-jwt");
+        let (url, server) = jwt_server(2, 0, "new-jwt");
         let resp = tauri::async_runtime::block_on(central_request_with_refresh::<String, _, _, _>(
             &CentralRequest {
                 server_url: &url,
