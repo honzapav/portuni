@@ -75,8 +75,15 @@ pub(crate) fn ensure_device_token(
     // command, or spawn_blocking), never inside an async context.
     let token = tauri::async_runtime::block_on(async move {
         let body = serde_json::json!({ "label": "Sync agent" });
-        let resp = do_central_request_raw(&server_url, "POST", "/device-tokens", Some(&body), &jwt, None)
-            .await?;
+        let resp = do_central_request_raw(
+            &server_url,
+            "POST",
+            "/device-tokens",
+            Some(&body),
+            &jwt,
+            None,
+        )
+        .await?;
         if resp.status != 201 {
             return Err(format!(
                 "POST /device-tokens returned {}: {}",
@@ -212,9 +219,7 @@ async fn exchange_code(
     if !res.status().is_success() {
         let status = res.status().as_u16();
         let body = res.text().await.unwrap_or_default();
-        return Err(format!(
-            "Google token endpoint returned {status}: {body}"
-        ));
+        return Err(format!("Google token endpoint returned {status}: {body}"));
     }
     res.json::<GoogleTokenResponse>()
         .await
@@ -269,14 +274,15 @@ async fn central_login(
 ) -> Result<CentralLoginResponse, CmdError> {
     let url = format!("{}/auth/login", server_url.trim_end_matches('/'));
     let body = serde_json::json!({ "id_token": id_token });
-    let res = client
-        .post(&url)
-        .json(&body)
-        .send()
-        .await
-        .map_err(|e| CmdError::ServerUnreachable {
-            detail: e.to_string(),
-        })?;
+    let res =
+        client
+            .post(&url)
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| CmdError::ServerUnreachable {
+                detail: e.to_string(),
+            })?;
     let status = res.status().as_u16();
     if status == 401 {
         return Err(CmdError::LoginRejected);
@@ -323,8 +329,16 @@ fn percent_encode(s: &str) -> String {
             }
             b => {
                 out.push('%');
-                out.push(char::from_digit((b >> 4) as u32, 16).unwrap().to_ascii_uppercase());
-                out.push(char::from_digit((b & 0xf) as u32, 16).unwrap().to_ascii_uppercase());
+                out.push(
+                    char::from_digit((b >> 4) as u32, 16)
+                        .unwrap()
+                        .to_ascii_uppercase(),
+                );
+                out.push(
+                    char::from_digit((b & 0xf) as u32, 16)
+                        .unwrap()
+                        .to_ascii_uppercase(),
+                );
             }
         }
     }
@@ -341,7 +355,9 @@ fn url_decode(s: &str) -> String {
             out.push(' ');
             i += 1;
         } else if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let Ok(h) = u8::from_str_radix(std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or(""), 16) {
+            if let Ok(h) =
+                u8::from_str_radix(std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or(""), 16)
+            {
                 out.push(h as char);
                 i += 3;
                 continue;
@@ -372,37 +388,30 @@ fn send_html_response(stream: &mut TcpStream, body: &str) {
 type LoopbackResult = Result<(String, String), String>;
 
 // `locale` picks the language of the page the browser lands on.
-fn start_loopback(
-    locale: UiLocale,
-) -> Result<(u16, mpsc::Receiver<LoopbackResult>), String> {
-    let listener = TcpListener::bind("127.0.0.1:0")
-        .map_err(|e| format!("failed to bind loopback: {e}"))?;
-    let port = listener
-        .local_addr()
-        .map_err(|e| e.to_string())?
-        .port();
+fn start_loopback(locale: UiLocale) -> Result<(u16, mpsc::Receiver<LoopbackResult>), String> {
+    let listener =
+        TcpListener::bind("127.0.0.1:0").map_err(|e| format!("failed to bind loopback: {e}"))?;
+    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     // accept() blocks until the browser connects. The caller's 120 s recv_timeout
     // returns control to the UI. The background thread lingers until the next
     // connection or app exit. On timeout, the caller connects to the port itself
     // to unblock accept() and let the thread exit cleanly.
     let (tx, rx) = mpsc::channel();
-    std::thread::spawn(move || {
-        match listener.accept() {
-            Err(e) => {
-                let _ = tx.send(Err(format!("loopback accept error: {e}")));
-            }
-            Ok((mut stream, _)) => {
-                let reader = BufReader::new(stream.try_clone().expect("stream clone"));
-                let first_line = reader.lines().next().and_then(|r| r.ok());
-                match first_line.and_then(|l| parse_callback(&l)) {
-                    Some((code, state)) => {
-                        send_html_response(&mut stream, &login_page(locale, true));
-                        let _ = tx.send(Ok((code, state)));
-                    }
-                    None => {
-                        send_html_response(&mut stream, &login_page(locale, false));
-                        let _ = tx.send(Err("callback did not contain code/state".to_string()));
-                    }
+    std::thread::spawn(move || match listener.accept() {
+        Err(e) => {
+            let _ = tx.send(Err(format!("loopback accept error: {e}")));
+        }
+        Ok((mut stream, _)) => {
+            let reader = BufReader::new(stream.try_clone().expect("stream clone"));
+            let first_line = reader.lines().next().and_then(|r| r.ok());
+            match first_line.and_then(|l| parse_callback(&l)) {
+                Some((code, state)) => {
+                    send_html_response(&mut stream, &login_page(locale, true));
+                    let _ = tx.send(Ok((code, state)));
+                }
+                None => {
+                    send_html_response(&mut stream, &login_page(locale, false));
+                    let _ = tx.send(Err("callback did not contain code/state".to_string()));
                 }
             }
         }
@@ -456,8 +465,7 @@ pub fn auth_status(window: tauri::Window) -> AuthStatus {
 pub async fn google_login(window: tauri::Window) -> Result<Value, CmdError> {
     let ws_id = crate::ws_of(&window)?;
     let app = window.app_handle().clone();
-    let config = load_auth_config(&app, &ws_id)
-        .ok_or(CmdError::LoginNotConfigured)?;
+    let config = load_auth_config(&app, &ws_id).ok_or(CmdError::LoginNotConfigured)?;
 
     let verifier = pkce_verifier();
     let challenge = pkce_challenge(&verifier);
@@ -563,11 +571,11 @@ pub async fn auth_refresh(window: tauri::Window) -> Result<Value, CmdError> {
     // resolved window along so a refresh always targets the same workspace
     // the request that triggered it was for.
     let ws_id = crate::ws_of(&window)?;
-    let config = load_auth_config(window.app_handle(), &ws_id)
-        .ok_or(CmdError::LoginNotConfigured)?;
+    let config =
+        load_auth_config(window.app_handle(), &ws_id).ok_or(CmdError::LoginNotConfigured)?;
 
-    let refresh_token = keychain_get_ws(KEYCHAIN_GOOGLE_REFRESH, &ws_id)
-        .ok_or(CmdError::NotLoggedIn)?;
+    let refresh_token =
+        keychain_get_ws(KEYCHAIN_GOOGLE_REFRESH, &ws_id).ok_or(CmdError::NotLoggedIn)?;
 
     let client = crate::http_client();
     let id_token = refresh_google_token(
@@ -618,8 +626,8 @@ pub async fn central_request(
     request_id: Option<String>,
 ) -> Result<CentralResponse, CmdError> {
     let ws_id = crate::ws_of(&window)?;
-    let config = load_auth_config(window.app_handle(), &ws_id)
-        .ok_or(CmdError::LoginNotConfigured)?;
+    let config =
+        load_auth_config(window.app_handle(), &ws_id).ok_or(CmdError::LoginNotConfigured)?;
 
     let jwt = keychain_get_ws(KEYCHAIN_SESSION_JWT, &ws_id).ok_or(CmdError::NotLoggedIn)?;
     let request_id = request_id.filter(|id| crate::is_valid_request_id(id));
@@ -728,7 +736,11 @@ impl RefreshGate {
         if self.generation() != seen {
             // A refresh finished while this request was in flight (or while
             // it waited for the lock): share its outcome, never start another.
-            return if *last_ok { current_jwt().map(Ok) } else { None };
+            return if *last_ok {
+                current_jwt().map(Ok)
+            } else {
+                None
+            };
         }
         // The stored JWT already moved on (a refresh or a login that landed
         // between reading the JWT and taking the snapshot): retry with it.
@@ -939,7 +951,10 @@ mod tests {
         assert!(heads[0].contains("authorization: bearer old-jwt"));
         assert!(heads[1].contains("authorization: bearer new-jwt"));
         for head in &heads {
-            assert!(head.contains("x-portuni-request-id: 01jrequestid"), "{head}");
+            assert!(
+                head.contains("x-portuni-request-id: 01jrequestid"),
+                "{head}"
+            );
         }
     }
 
@@ -987,7 +1002,11 @@ mod tests {
         .err();
         assert_eq!(err, Some(CmdError::NotLoggedIn));
         let heads = server.join().unwrap();
-        assert!(heads[0].contains("x-portuni-request-id: 01jcentralfetch"), "{}", heads[0]);
+        assert!(
+            heads[0].contains("x-portuni-request-id: 01jcentralfetch"),
+            "{}",
+            heads[0]
+        );
     }
 
     /// A loopback HTTP server for `connections` requests, each on its own
@@ -1084,8 +1103,7 @@ mod tests {
                 .status
             }
         });
-        let statuses =
-            tauri::async_runtime::block_on(futures_util::future::join_all(requests));
+        let statuses = tauri::async_runtime::block_on(futures_util::future::join_all(requests));
         let heads = server.join().unwrap();
         (statuses, refreshes.load(Ordering::SeqCst), heads)
     }
