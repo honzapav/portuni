@@ -8,18 +8,18 @@
     "scripts/backup-turso.ts",
     "scripts/backup-turso.sh",
     "apps/server/infra/backup.ts",
-    "apps/desktop/tauri.conf.json",
-    "apps/desktop/tauri.release.conf.json",
     "apps/desktop/Entitlements.plist",
     "apps/desktop/capabilities/**",
     "scripts/build-sidecar.mjs",
     "scripts/build-signed.sh",
     "scripts/release-rollout.sh",
     "scripts/verify-app-bundle.sh",
-    "apps/web/vite.config.ts",
-    "sites/*/astro.config.mjs",
-    "netlify.toml",
-    "sites/*/netlify.toml",
+    "**/tauri.conf.json",
+    "**/tauri.*.conf.json",
+    "**/vite.config.*",
+    "**/astro.config.*",
+    "**/netlify.toml",
+    "**/.npmrc",
     "release-please-config.json",
     "apps/server/auth/**",
     "biome.json",
@@ -30,24 +30,11 @@
     "**/tsconfig*.json",
     "scripts/fallow-gate.sh",
     "scripts/agent-gate.sh",
-    "scripts/setup-deps.sh",
-    "apps/web/.npmrc"
+    "scripts/setup-deps.sh"
   ],
   "shrinkOnly": [
     {
-      "path": "package.json",
-      "key": "scripts"
-    },
-    {
-      "path": "apps/web/package.json",
-      "key": "scripts"
-    },
-    {
-      "path": "sites/*/package.json",
-      "key": "scripts"
-    },
-    {
-      "path": ".sandcastle/package.json",
+      "path": "**/package.json",
       "key": "scripts"
     },
     {
