@@ -42,13 +42,8 @@ jobs:
             apps/web/package-lock.json
             sites/docs/package-lock.json
             sites/marketing/package-lock.json
-      - run: npm ci
-      - run: npm ci --prefix apps/web
-      - run: npm ci --prefix sites/docs
-      - run: npm ci --prefix sites/marketing
-      # astro:content types live in the generated, gitignored .astro/.
-      - run: npx astro sync
-        working-directory: sites/docs
+      # The same install the pre-push hook does on a fresh worktree.
+      - run: npm run setup
       - run: npm run test:lint-rules
       - run: npm run lint:types
 
