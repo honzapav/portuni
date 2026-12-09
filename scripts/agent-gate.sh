@@ -24,9 +24,9 @@ echo "== web: typecheck, build"
 npx --prefix apps/web tsc -b apps/web --noEmit
 npm --prefix apps/web run build
 
-echo "== desktop: cargo test, clippy"
+echo "== desktop: cargo fmt check, test, clippy"
 scripts/desktop-dev-placeholders.sh
-( cd apps/desktop && cargo test && cargo clippy --all-targets -- -D warnings )
+( cd apps/desktop && cargo fmt --all --check && cargo test && cargo clippy --all-targets -- -D warnings )
 
 echo "== docs site: build"
 npm --prefix sites/docs run build
