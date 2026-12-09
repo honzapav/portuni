@@ -286,11 +286,15 @@ async fn connect_with_timeout(
     match tokio::time::timeout(timeout, tokio_tungstenite::connect_async(request)).await {
         Ok(Ok((stream, _response))) => Ok(stream),
         Ok(Err(e)) => Err(e.to_string()),
-        Err(_) => Err(format!("no WebSocket upgrade within {} s", timeout.as_secs())),
+        Err(_) => Err(format!(
+            "no WebSocket upgrade within {} s",
+            timeout.as_secs()
+        )),
     }
 }
 
-type WsStream = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+type WsStream =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
 fn emit_connection_status(app: &AppHandle, ws_id: &str, status: &'static str) {
     let _ = app.emit_to(
@@ -313,10 +317,18 @@ fn log_command_error(command: &str, window: &tauri::Window, ws_id: Option<&str>,
 }
 
 #[tauri::command]
-pub(crate) async fn sessions_connect(app: AppHandle, window: tauri::Window) -> Result<(), CmdError> {
-    let ws_id = crate::ws_of(&window).inspect_err(|e| log_command_error("sessions_connect", &window, None, e))?;
-    connect_for_ws(&app, &ws_id).inspect_err(|e| log_command_error("sessions_connect", &window, Some(&ws_id), e))?;
-    info!("sessions_connect[{ws_id}]: window {} connecting", window.label());
+pub(crate) async fn sessions_connect(
+    app: AppHandle,
+    window: tauri::Window,
+) -> Result<(), CmdError> {
+    let ws_id = crate::ws_of(&window)
+        .inspect_err(|e| log_command_error("sessions_connect", &window, None, e))?;
+    connect_for_ws(&app, &ws_id)
+        .inspect_err(|e| log_command_error("sessions_connect", &window, Some(&ws_id), e))?;
+    info!(
+        "sessions_connect[{ws_id}]: window {} connecting",
+        window.label()
+    );
     Ok(())
 }
 
@@ -357,9 +369,15 @@ pub(crate) fn disconnect_for_ws(app: &AppHandle, ws_id: &str) {
 }
 
 #[tauri::command]
-pub(crate) fn sessions_send(app: AppHandle, window: tauri::Window, frame: String) -> Result<(), CmdError> {
-    let ws_id = crate::ws_of(&window).inspect_err(|e| log_command_error("sessions_send", &window, None, e))?;
-    push_for_ws(&app, &ws_id, frame).inspect_err(|e| log_command_error("sessions_send", &window, Some(&ws_id), e))
+pub(crate) fn sessions_send(
+    app: AppHandle,
+    window: tauri::Window,
+    frame: String,
+) -> Result<(), CmdError> {
+    let ws_id = crate::ws_of(&window)
+        .inspect_err(|e| log_command_error("sessions_send", &window, None, e))?;
+    push_for_ws(&app, &ws_id, frame)
+        .inspect_err(|e| log_command_error("sessions_send", &window, Some(&ws_id), e))
 }
 
 fn push_for_ws(app: &AppHandle, ws_id: &str, frame: String) -> Result<(), CmdError> {
@@ -370,18 +388,17 @@ fn push_for_ws(app: &AppHandle, ws_id: &str, frame: String) -> Result<(), CmdErr
 // Takes a frame the webview gave up on out of the outbox, if it is still
 // queued (#496).
 #[tauri::command]
-pub(crate) fn sessions_cancel(app: AppHandle, window: tauri::Window, id: String) -> Result<(), CmdError> {
+pub(crate) fn sessions_cancel(
+    app: AppHandle,
+    window: tauri::Window,
+    id: String,
+) -> Result<(), CmdError> {
     let ws_id = crate::ws_of(&window)?;
     app.state::<SessionsWsState>().cancel(&ws_id, &id)?;
     Ok(())
 }
 
-async fn run_connection_loop(
-    app: AppHandle,
-    ws_id: String,
-    generation: u64,
-    outbox: Arc<Outbox>,
-) {
+async fn run_connection_loop(app: AppHandle, ws_id: String, generation: u64, outbox: Arc<Outbox>) {
     let mut backoff_ms = MIN_BACKOFF_MS;
     loop {
         if !is_current_generation(&app, &ws_id, generation) {
@@ -495,7 +512,9 @@ async fn run_connection_loop(
                     info!("sessions_connect[{ws_id}]: closed");
                     return;
                 }
-                warn!("sessions_connect[{ws_id}]: connection lost, reconnecting in {backoff_ms} ms");
+                warn!(
+                    "sessions_connect[{ws_id}]: connection lost, reconnecting in {backoff_ms} ms"
+                );
                 emit_if_current(&app, &ws_id, generation, "reconnecting");
             }
             Err(e) => {
@@ -515,7 +534,12 @@ async fn run_connection_loop(
 // meaning "stop, do not reconnect") the moment a newer generation
 // supersedes this one -- otherwise a disconnect during a long backoff sleep
 // would only be noticed after the full delay elapsed.
-async fn sleep_unless_superseded(app: &AppHandle, ws_id: &str, generation: u64, delay_ms: u64) -> bool {
+async fn sleep_unless_superseded(
+    app: &AppHandle,
+    ws_id: &str,
+    generation: u64,
+    delay_ms: u64,
+) -> bool {
     const POLL_MS: u64 = 200;
     let mut waited_ms = 0u64;
     while waited_ms < delay_ms {
@@ -570,7 +594,8 @@ mod connect_timeout_tests {
     // (#590): each attempt gives up by the timeout, so the loop's next one
     // reaches the listener again.
     #[tokio::test]
-    async fn an_upgrade_that_never_comes_fails_by_the_timeout_and_the_next_attempt_connects_again() {
+    async fn an_upgrade_that_never_comes_fails_by_the_timeout_and_the_next_attempt_connects_again()
+    {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
         let port = listener.local_addr().expect("addr").port();
         let (accepted_tx, accepted_rx) = mpsc::channel();
@@ -595,8 +620,12 @@ mod connect_timeout_tests {
             assert!(err.contains("no WebSocket upgrade"), "{err}");
             assert!(started.elapsed() < Duration::from_secs(5));
         }
-        accepted_rx.recv().expect("first attempt reached the listener");
-        accepted_rx.recv().expect("second attempt reached the listener");
+        accepted_rx
+            .recv()
+            .expect("first attempt reached the listener");
+        accepted_rx
+            .recv()
+            .expect("second attempt reached the listener");
     }
 }
 
@@ -615,7 +644,8 @@ mod frame_codec_tests {
 
     #[test]
     fn decodes_a_delta_frame() {
-        let text = r#"{"type":"delta","payload":{"session_id":"S1","run_id":"R1","text":"partial"}}"#;
+        let text =
+            r#"{"type":"delta","payload":{"session_id":"S1","run_id":"R1","text":"partial"}}"#;
         let frame = decode_server_frame(text).expect("valid frame decodes");
         assert_eq!(frame["type"], "delta");
         assert_eq!(frame["payload"]["run_id"], "R1");
@@ -664,7 +694,10 @@ mod outbox_tests {
 
     #[test]
     fn frame_id_reads_the_request_id_and_nothing_else() {
-        assert_eq!(frame_id(r#"{"id":"x1","type":"message"}"#).as_deref(), Some("x1"));
+        assert_eq!(
+            frame_id(r#"{"id":"x1","type":"message"}"#).as_deref(),
+            Some("x1")
+        );
         assert_eq!(frame_id(r#"{"type":"unsubscribe"}"#), None);
         assert_eq!(frame_id("{not json"), None);
     }
@@ -686,7 +719,10 @@ mod outbox_tests {
         assert_eq!(taken.len(), 2);
         assert_eq!(taken[0].0.as_deref(), Some("a"));
         assert!(outbox.is_closed());
-        assert!(outbox.pop().is_none(), "the retired loop finds nothing left to write");
+        assert!(
+            outbox.pop().is_none(),
+            "the retired loop finds nothing left to write"
+        );
     }
 }
 
