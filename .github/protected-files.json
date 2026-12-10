@@ -1,7 +1,8 @@
 {
-  "$comment": "Protected paths for honzapav/ci-recipe (protected-files.yml), read from the base branch. Migrations are code arrays that grow in place, so they need approval rather than immutable; the server deploy (deploy/ and what it bundles), desktop release and signing config, the web and site build configs (tauri.conf.json runs beforeBuildCommand in the release job that holds the signing secrets, so it needs approval as a whole), auth and desktop capabilities, the CI gate scripts and the lint and type-check configs that can silence a check, and all of .github need the label; every package.json only for its scripts (and the root's git hooks).",
+  "$comment": "Protected paths for honzapav/ci-recipe (protected-files.yml), read from the base branch. Migrations are code arrays that grow in place, so they need approval rather than immutable; the server deploy (deploy/ and what it bundles), desktop release and signing config, the web and site build configs (tauri.conf.json runs beforeBuildCommand in the release job that holds the signing secrets, so it needs approval as a whole), auth and desktop capabilities, the CI gate scripts and the lint and type-check configs that can silence a check, and all of .github and .claude (agent settings and hooks) need the label; every package.json only for its scripts (and the root's git hooks).",
   "approval": [
     ".github/**",
+    ".claude/**",
     "apps/server/infra/migrations/**",
     "apps/server/infra/schema-migrations.ts",
     "deploy/**",
