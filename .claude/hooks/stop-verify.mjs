@@ -43,7 +43,7 @@ if (!command) {
 if (!command) process.exit(0);
 
 const env = { ...process.env, PATH: `${join(root, "node_modules", ".bin")}${delimiter}${process.env.PATH ?? ""}` };
-const r = spawnSync(command, { cwd: root, env, shell: true, encoding: "utf8", timeout: 300_000 });
+const r = spawnSync("/bin/sh", ["-c", command], { cwd: root, env, encoding: "utf8", timeout: 300_000 });
 if (r.status === 0) process.exit(0);
 
 const out = `${r.stdout ?? ""}${r.stderr ?? ""}`.trim().split("\n").slice(-30).join("\n");

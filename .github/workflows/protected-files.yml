@@ -16,4 +16,4 @@ jobs:
     permissions:
       contents: read
       pull-requests: write # only the recipe's Revoke approval job
-    uses: honzapav/ci-recipe/.github/workflows/protected-files.yml@2efae2cc37499efc838250c7a0c3113e21820f18 # v1.1.0
+    uses: honzapav/ci-recipe/.github/workflows/protected-files.yml@fa3e476101612d55a0769530f6c9bec9b5bf2699 # v1.2.0
