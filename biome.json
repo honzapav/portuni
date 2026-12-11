@@ -10,6 +10,7 @@
       "apps/server/**/*.ts",
       "test/**/*.ts",
       "scripts/**/*.ts",
+      "deploy/**/*.ts",
       "apps/web/src/**/*.{ts,tsx}",
       "!**/node_modules",
       "!**/.claude",

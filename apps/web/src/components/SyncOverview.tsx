@@ -26,6 +26,7 @@ import {
 import type { SyncPendingResponse, SyncRunResponse, SyncJobSummary } from "../types";
 import { runNodeSync, startSyncJob, fetchSyncJob, fetchCurrentSyncJob } from "../api";
 import { useDataMode } from "../lib/central";
+import { displayError } from "../errors";
 import { pullNodeCount } from "../lib/remote-watch-view";
 import { Button } from "@/components/ui/button";
 import {
@@ -88,7 +89,7 @@ export default function SyncOverview({
   useEffect(() => {
     if (job?.status !== "running") return;
     let cancelled = false;
-    const timer = window.setInterval(async () => {
+    const poll = async () => {
       let next: SyncJobSummary;
       try {
         next = await fetchSyncJob(job.id);
@@ -111,7 +112,9 @@ export default function SyncOverview({
           onMutated(null);
         }
       }
-    }, JOB_POLL_MS);
+    };
+    // poll() catches its own fetch failure; a tick has nothing to return to.
+    const timer = window.setInterval(() => void poll(), JOB_POLL_MS);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
@@ -186,7 +189,7 @@ export default function SyncOverview({
               <Button
                 type="button"
                 size="sm"
-                onClick={syncAll}
+                onClick={() => void syncAll()}
                 disabled={allBusy}
                 className="shrink-0"
               >
@@ -249,8 +252,8 @@ export default function SyncOverview({
               // will not happen. Send it to the node instead.
               const decisionsOnly = n.total === 0 && n.decisions > 0;
               return (
+                <div key={n.node_id}>
                 <div
-                  key={n.node_id}
                   className="flex items-center gap-3 rounded-md px-1 py-1 hover:bg-[var(--color-surface)]"
                 >
                   <Button
@@ -318,7 +321,7 @@ export default function SyncOverview({
                             type="button"
                             variant="ghost"
                             size="sm"
-                            onClick={() => syncOne(n.node_id)}
+                            onClick={() => void syncOne(n.node_id)}
                             disabled={isBusy}
                             className="text-muted-foreground"
                           >
@@ -329,6 +332,22 @@ export default function SyncOverview({
                       )}
                     </span>
                   )}
+                </div>
+                {/* Files this node cannot sync as they stand (#662: over the
+                    size limit), each with its error's message. */}
+                {n.errors && n.errors.length > 0 && (
+                  <ul className="mb-1 ml-3 flex flex-col gap-0.5 text-[11.5px] text-[var(--color-danger)]">
+                    {n.errors.map((e) => (
+                      <li key={`${e.file_id ?? ""}:${e.filename}`} className="flex min-w-0 items-center gap-1.5">
+                        <AlertTriangle size={11} className="shrink-0" />
+                        <span className="truncate" title={e.filename}>
+                          {e.filename}
+                        </span>
+                        <span className="shrink-0 text-[var(--color-text-dim)]">{displayError(e)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 </div>
               );
             })

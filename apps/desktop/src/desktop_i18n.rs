@@ -99,7 +99,11 @@ fn escape_html(s: &str) -> String {
 /// The page the loopback listener answers the browser with after the
 /// Google redirect: `success` or the failure page, in `locale`.
 pub fn login_page(locale: UiLocale, success: bool) -> String {
-    let key = if success { "login.success" } else { "login.failure" };
+    let key = if success {
+        "login.success"
+    } else {
+        "login.failure"
+    };
     format!(
         "<!DOCTYPE html><html lang=\"{lang}\"><head><meta charset=\"utf-8\"><title>Portuni</title>\
 <style>body{{font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;\
@@ -128,7 +132,10 @@ mod tests {
     fn quit_item_follows_the_language() {
         assert_eq!(text(UiLocale::En, "menu.quit"), "Quit Portuni");
         let cs = text(UiLocale::Cs, "menu.quit");
-        assert!(cs != "menu.quit" && cs != "Quit Portuni", "cs quit item: {cs}");
+        assert!(
+            cs != "menu.quit" && cs != "Quit Portuni",
+            "cs quit item: {cs}"
+        );
     }
 
     #[test]
@@ -137,7 +144,11 @@ mod tests {
             match v {
                 Value::Object(map) => {
                     for (k, child) in map {
-                        let key = if prefix.is_empty() { k.clone() } else { format!("{prefix}.{k}") };
+                        let key = if prefix.is_empty() {
+                            k.clone()
+                        } else {
+                            format!("{prefix}.{k}")
+                        };
                         leaves(child, key, out);
                     }
                 }
@@ -148,7 +159,10 @@ mod tests {
         leaves(catalog(UiLocale::En), String::new(), &mut keys);
         assert!(!keys.is_empty());
         for key in keys {
-            assert!(lookup(UiLocale::Cs, &key).is_some(), "cs/desktop.json lacks {key}");
+            assert!(
+                lookup(UiLocale::Cs, &key).is_some(),
+                "cs/desktop.json lacks {key}"
+            );
         }
     }
 
@@ -165,7 +179,10 @@ mod tests {
         let cs_fail = login_page(UiLocale::Cs, false);
         assert!(cs_fail.contains("<html lang=\"cs\">"));
         assert!(cs_fail.contains(&text(UiLocale::Cs, "login.failure")));
-        assert_ne!(text(UiLocale::En, "login.failure"), text(UiLocale::Cs, "login.failure"));
+        assert_ne!(
+            text(UiLocale::En, "login.failure"),
+            text(UiLocale::Cs, "login.failure")
+        );
     }
 
     #[test]

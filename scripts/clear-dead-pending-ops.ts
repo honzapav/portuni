@@ -15,7 +15,7 @@
 //
 // Dry run by default. Pass --apply to delete. Requires TURSO_URL +
 // TURSO_AUTH_TOKEN in the environment (the production values live in
-// /opt/portuni/portuni.env on the VPS).
+// /etc/portuni/portuni.env on the droplet).
 //
 //   node --import tsx scripts/clear-dead-pending-ops.ts            # dry run
 //   node --import tsx scripts/clear-dead-pending-ops.ts --apply
@@ -59,7 +59,7 @@ async function main(): Promise<void> {
     ]);
     const atDest = await db.execute({
       sql: "SELECT id FROM files WHERE node_id = ? AND remote_path = ?",
-      args: [o.node_id as string, p.to_remote_path ?? ""],
+      args: [o.node_id, p.to_remote_path ?? ""],
     });
 
     if (record.rows.length === 0 && atSource.rows.length === 0) {

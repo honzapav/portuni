@@ -92,16 +92,14 @@ pub(crate) fn load(data_dir: &Path) -> Result<LoadedConfig, String> {
     let path = data_dir.join("config.json");
     let raw = match std::fs::read_to_string(&path) {
         Ok(r) => r,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(LoadedConfig::Missing)
-        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(LoadedConfig::Missing),
         Err(e) => return Err(format!("config.json read failed: {e}")),
     };
     if raw.trim().is_empty() {
         return Ok(LoadedConfig::Missing);
     }
-    let value: serde_json::Value = serde_json::from_str(&raw)
-        .map_err(|e| format!("config.json is not valid JSON: {e}"))?;
+    let value: serde_json::Value =
+        serde_json::from_str(&raw).map_err(|e| format!("config.json is not valid JSON: {e}"))?;
     if value.get("workspaces").is_some() {
         let file: WorkspacesFile = serde_json::from_value(value)
             .map_err(|e| format!("config.json v2 parse failed: {e}"))?;
@@ -203,7 +201,12 @@ pub(crate) fn workspace_data_dir(app_data: &Path, id: &str) -> PathBuf {
 pub(crate) fn apply_migration_files(data_dir: &Path, id: &str) -> Result<(), String> {
     let target = workspace_data_dir(data_dir, id);
     std::fs::create_dir_all(&target).map_err(|e| e.to_string())?;
-    for name in ["portuni.db", "portuni.db-wal", "portuni.db-shm", "portuni.db-journal"] {
+    for name in [
+        "portuni.db",
+        "portuni.db-wal",
+        "portuni.db-shm",
+        "portuni.db-journal",
+    ] {
         let src = data_dir.join(name);
         if !src.exists() {
             continue;
@@ -272,8 +275,7 @@ pub(crate) fn normalize_server_url(input: &str) -> Result<String, crate::errors:
 /// workspace under `id`. The migrated workspace keeps the historical
 /// "portuni" MCP entry name and its existing port (or the base default).
 pub(crate) fn migrate_v1_value(v1: &serde_json::Value, id: &str) -> WorkspacesFile {
-    let mut ws: WorkspaceConfig =
-        serde_json::from_value(v1.clone()).unwrap_or_default();
+    let mut ws: WorkspaceConfig = serde_json::from_value(v1.clone()).unwrap_or_default();
     ws.enabled = true;
     ws.mcp_server_name = Some("portuni".to_string());
     if ws.mcp_port.is_none() {
@@ -419,10 +421,7 @@ mod tests {
 
     #[test]
     fn load_detects_v1_v2_and_missing() {
-        let dir = std::env::temp_dir().join(format!(
-            "portuni-ws-test-{}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir().join(format!("portuni-ws-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         // Missing
         let _ = std::fs::remove_file(dir.join("config.json"));
@@ -500,7 +499,10 @@ mod tests {
         save(&dir, &file).unwrap();
         match load(&dir).unwrap() {
             LoadedConfig::V2(f) => {
-                assert_eq!(f.open_windows, vec!["default".to_string(), "acme".to_string()])
+                assert_eq!(
+                    f.open_windows,
+                    vec!["default".to_string(), "acme".to_string()]
+                )
             }
             _ => panic!("expected V2"),
         }
@@ -595,7 +597,9 @@ mod tests {
         assert!(normalize_server_url("http://api.example.com").is_err());
         assert!(normalize_server_url("http://192.168.1.10:4011").is_err());
         assert_eq!(
-            normalize_server_url("http://api.example.com").unwrap_err().code(),
+            normalize_server_url("http://api.example.com")
+                .unwrap_err()
+                .code(),
             "DESKTOP_SERVER_URL_INSECURE"
         );
     }

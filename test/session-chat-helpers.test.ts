@@ -48,6 +48,13 @@ const tCommon = i18n.getFixedT("en", "common");
 const tChat = i18n.getFixedT("en", "chat");
 const tChatCs = i18n.getFixedT("cs", "chat");
 
+// Fires the callback a coalescer handed its scheduler. The variable it was
+// stored in is assigned inside a callback, so its type is re-checked here.
+function runScheduled(cb: (() => void) | null): void {
+  assert.ok(cb, "a flush is scheduled");
+  cb();
+}
+
 function ev(seq: number, kind: string, payload: unknown): ChatEvent {
   return { seq, event: toCanonicalEvent(kind, payload) };
 }
@@ -594,7 +601,7 @@ describe("createDeltaCoalescer", () => {
     c.push({ run_id: "R1", channel: "text", text: "cd" });
     c.push({ run_id: "R1", channel: "reasoning", text: "th" });
     assert.equal(delivered.length, 0);
-    (tick as unknown as () => void)();
+    runScheduled(tick);
     assert.deepEqual(delivered, [
       [
         { run_id: "R1", channel: "text", text: "abcd" },
@@ -622,7 +629,7 @@ describe("createDeltaCoalescer", () => {
     c.push({ run_id: "R1", channel: "reasoning", text: "th" });
     c.push({ run_id: "R2", channel: "text", text: "keep" });
     c.drop("R1", "text");
-    (tick as unknown as () => void)();
+    runScheduled(tick);
     assert.deepEqual(delivered, [
       [
         { run_id: "R1", channel: "reasoning", text: "th" },

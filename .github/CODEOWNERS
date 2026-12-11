@@ -5,7 +5,7 @@
 /.github/                       @honzapav
 /.sandcastle/                   @honzapav
 /scripts/agent-gate.sh          @honzapav
-/scripts/deploy-vps.sh          @honzapav
+/deploy/                        @honzapav
 /scripts/build-signed.sh        @honzapav
 /scripts/release-rollout.sh     @honzapav
 /scripts/backup-turso.sh        @honzapav

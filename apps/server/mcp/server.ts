@@ -103,9 +103,10 @@ function typedToolError(err: unknown): { content: Array<{ type: "text"; text: st
 // immediately rather than at call time.
 function gateToolsByScope(server: McpServer, identity: RequestIdentity): void {
   const original = server.tool.bind(server);
-  (server as unknown as { tool: (...a: unknown[]) => unknown }).tool = (
-    ...args: unknown[]
-  ) => {
+  // McpServer.tool is an overloaded method that no single variadic wrapper
+  // type satisfies; the gate wraps every overload the same way, so it is
+  // installed as a plain property write.
+  const gated = (...args: unknown[]): unknown => {
     const name = args[0] as string;
     const min = TOOL_MIN_SCOPE[name];
     if (min === undefined) {
@@ -139,6 +140,7 @@ function gateToolsByScope(server: McpServer, identity: RequestIdentity): void {
     };
     return original(...(args as Parameters<typeof original>));
   };
+  Reflect.set(server, "tool", gated);
 }
 
 // Guides an agent/admin through the service-account path for Google Drive

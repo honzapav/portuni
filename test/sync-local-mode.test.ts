@@ -81,7 +81,7 @@ function throwingAdapter(): FileAdapter {
     delete: boom,
     rename: boom,
     url: boom,
-  } as unknown as FileAdapter;
+  };
 }
 
 describe("local statusScan classification (no remote, ever)", () => {
@@ -208,7 +208,7 @@ describe("file mutations on a local workspace touch the local copy and the row o
     const r = await renameFile(db, { userId: SOLO_USER, fileId: f.file_id, newFilename: "new.txt" });
     assert.equal(r.status, "ok");
     assert.ok(r.new_local_path);
-    assert.equal(await readFile(r.new_local_path!, "utf8"), "content");
+    assert.equal(await readFile(r.new_local_path, "utf8"), "content");
     await assert.rejects(() => stat(f.local_path), (e: NodeJS.ErrnoException) => e.code === "ENOENT");
     const row = await db.execute({ sql: "SELECT filename, remote_path FROM files WHERE id = ?", args: [f.file_id] });
     assert.equal(row.rows[0].filename, "new.txt");

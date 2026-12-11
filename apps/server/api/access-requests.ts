@@ -74,7 +74,7 @@ function rowToRequest(row: Record<string, unknown>): AccessRequest {
 
 async function loadRequest(db: DbClient, id: string): Promise<AccessRequest | null> {
   const r = await db.execute({ sql: `${SELECT_REQUESTS} WHERE r.id = ?`, args: [id] });
-  return r.rows.length === 0 ? null : rowToRequest(r.rows[0] as Record<string, unknown>);
+  return r.rows.length === 0 ? null : rowToRequest(r.rows[0]);
 }
 
 // Existence + visibility in one helper. See handleGetNodeAccess for why

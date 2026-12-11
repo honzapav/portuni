@@ -8,8 +8,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Readable, Writable } from "node:stream";
-import type { IncomingMessage, ServerResponse } from "node:http";
+import { capturingResponse, fakeRequest } from "./helpers/http-fakes.js";
 import { ulid } from "ulid";
 import { openTestDb } from "./helpers/db.js";
 import { ensureSchemaOn } from "../apps/server/infra/schema.js";
@@ -39,27 +38,13 @@ interface Captured {
 // `rawBody` is sent as-is (a string) so a test can send malformed JSON.
 async function call(method: string, path: string, rawBody?: string): Promise<Captured> {
   const captured: Captured = { statusCode: 0, body: "" };
-  const req = new Readable({
-    read() {
-      if (rawBody !== undefined) this.push(Buffer.from(rawBody));
-      this.push(null);
-    },
-  }) as unknown as IncomingMessage;
-  req.method = method;
-  req.url = path;
-  req.headers = rawBody !== undefined ? { "content-type": "application/json" } : {};
-  const res = new Writable({
-    write(chunk: Buffer, _enc: string, cb: () => void) {
-      captured.body += chunk.toString();
-      cb();
-    },
-  }) as unknown as ServerResponse;
-  (res as unknown as { writeHead: (code: number) => void }).writeHead = (code: number) => {
-    captured.statusCode = code;
-  };
-  (res as unknown as { end: (data?: string) => void }).end = (data?: string) => {
-    if (data) captured.body += data;
-  };
+  const req = fakeRequest(
+    method,
+    path,
+    rawBody !== undefined ? { "content-type": "application/json" } : {},
+    rawBody,
+  );
+  const res = capturingResponse(req, captured);
   await routeApiRequest(req, res, new URL(`http://localhost${path}`), identity);
   return captured;
 }

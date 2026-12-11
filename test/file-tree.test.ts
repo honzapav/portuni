@@ -43,7 +43,16 @@ function file(relPath: string, fileId: string | null = relPath): TreeFile {
 function syncMap(entries: Array<[string, SyncStatusFile["sync_class"]]>) {
   const m = new Map<string, SyncStatusFile>();
   for (const [id, cls] of entries) {
-    m.set(id, { file_id: id, sync_class: cls } as unknown as SyncStatusFile);
+    m.set(id, {
+      file_id: id,
+      sync_class: cls,
+      local_hash: null,
+      remote_hash: null,
+      last_synced_hash: null,
+      local_path: null,
+      remote_name: null,
+      remote_path: null,
+    });
   }
   return m;
 }

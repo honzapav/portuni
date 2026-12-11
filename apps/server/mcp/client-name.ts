@@ -25,7 +25,7 @@ export function normalizeCliName(name: string): string {
 // fires (that callback runs while the initialize REQUEST is still being
 // processed, not after the client's follow-up initialized notification).
 export function extractClientNameFromInitializeBody(body: unknown): string | null {
-  const msg = Array.isArray(body) ? body[0] : body;
+  const msg: unknown = Array.isArray(body) ? body[0] : body;
   if (msg === null || typeof msg !== "object" || (msg as { method?: unknown }).method !== "initialize") {
     return null;
   }

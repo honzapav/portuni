@@ -10,6 +10,7 @@ import type { FileRef } from "./types.js";
 import { assertRemoteCapable } from "./types.js";
 import { isLocalWorkspace } from "../../infra/server-config.js";
 import { resolveRemote } from "./routing.js";
+import { mapWithConcurrency } from "./concurrency.js";
 import {
   upsertFileState,
   getFileState,
@@ -30,6 +31,7 @@ import {
 import { resolveNodeInfo } from "./node-info.js";
 import { loadMirrorIgnore } from "./mirror-ignore.js";
 import { withPathLock } from "./path-lock.js";
+import { assertFileSize, markTooLarge, maxFileBytes, type FileTooLargeInfo } from "./file-size-limit.js";
 
 // Re-export so existing imports `from "./engine.js"` keep working.
 export { resolveNodeInfo };
@@ -143,6 +145,8 @@ export async function storeFile(db: DbClient, a: StoreFileArgs): Promise<StoreFi
 
   // If source file is not already at the mirror path, copy it in.
   const sourceStat = await fsStat(a.localPath);
+  // Refused before a byte is copied or uploaded (#662).
+  assertFileSize(sourceStat.size, maxFileBytes(), basename(a.localPath));
   if (sourceStat.size > WARN_SIZE_BYTES) {
     console.warn(
       `[portuni:sync] file ${a.localPath} is ${(sourceStat.size / (1024 * 1024)).toFixed(1)}MB - large upload`,
@@ -633,6 +637,9 @@ export interface StatusFileEntry {
   local_hash: string | null;
   remote_hash: string | null;
   last_synced_hash: string | null;
+  // Why the file cannot reach the remote as it stands (#662): set by the
+  // status scan on a push candidate over PORTUNI_MAX_FILE_BYTES.
+  error?: FileTooLargeInfo;
   class:
     | "clean"
     | "push"
@@ -651,6 +658,8 @@ export interface NewLocalEntry {
   subpath: string | null;
   filename: string;
   hash: string;
+  // As StatusFileEntry.error: an untracked file over the limit.
+  error?: FileTooLargeInfo;
 }
 
 export interface NewRemoteEntry {
@@ -950,28 +959,6 @@ async function scanRow(
   return { bucket: "conflicts", entry: { ...base, class: "conflict" } };
 }
 
-// Bounded-concurrency map. Workers pull from a shared index; results land in
-// the same positions as the inputs. Used by statusScan to fan out the
-// per-file local-hash / remote-stat work without serialising on each row.
-export async function mapWithConcurrency<T, R>(
-  items: T[],
-  limit: number,
-  fn: (item: T) => Promise<R>,
-): Promise<R[]> {
-  const results: R[] = new Array(items.length);
-  let next = 0;
-  const worker = async (): Promise<void> => {
-    while (true) {
-      const idx = next++;
-      if (idx >= items.length) return;
-      results[idx] = await fn(items[idx]);
-    }
-  };
-  const workers = Array.from({ length: Math.min(Math.max(1, limit), items.length) }, () => worker());
-  await Promise.all(workers);
-  return results;
-}
-
 // The sections a tracked file can live under; the same three remoteSweep
 // lists. A registered file's remote_path always starts with one of them.
 const SCAN_SECTIONS = ["wip", "outputs", "resources"] as const;
@@ -1092,7 +1079,7 @@ export async function statusScan(db: DbClient, a: StatusArgs): Promise<StatusRes
   }
 
   const rowResults = await mapWithConcurrency(
-    rowsRes.rows as unknown as Record<string, unknown>[],
+    rowsRes.rows,
     STATUS_SCAN_CONCURRENCY,
     (row) => scanRow(db, localOnly, row, nodeInfoCache, mirrorCache, fileStates, listings),
   );
@@ -1111,6 +1098,14 @@ export async function statusScan(db: DbClient, a: StatusArgs): Promise<StatusRes
     // before any scan sees it as new_local, so the phase was dead code; the
     // always-empty `moved` StatusResult field it fed was removed with it
     // (#253) rather than kept as a field nothing ever populates.
+  }
+
+  // A file too large to push says so in the scan (#662), so the Unsynced
+  // dialog and portuni_status show why it stays unsynced. A personal
+  // workspace pushes nothing, so it has nothing to mark.
+  if (!localOnly) {
+    await markTooLarge(out.push_candidates);
+    await markTooLarge(out.new_local);
   }
 
   return out;
@@ -1152,12 +1147,40 @@ export function indexEntriesByLocalPath<E extends { local_path: string }>(
   return byPath;
 }
 
-export function takeUnmatched<E extends { local_path: string }>(
+function takeUnmatched<E extends { local_path: string }>(
   byPath: Map<string, E[]>,
   normalizedPath: string,
   matchedPaths: Set<string>,
 ): E | undefined {
   return byPath.get(normalizedPath)?.find((e) => !matchedPaths.has(e.local_path));
+}
+
+// The lossless core of the tombstone triple-match, shared by the local and
+// central matchers: the tombstone's path maps to an untracked entry not yet
+// matched, this device holds a file_state with a synced hash, and the disk
+// still holds exactly that content. Returns the entry and its disk hash.
+export async function matchTombstoneEntry<E extends { local_path: string; hash?: string }>(
+  byPath: Map<string, E[]>,
+  matchedPaths: Set<string>,
+  t: { mirrorRoot: string; nodeRoot: string; remotePath: string; fileId: string },
+): Promise<{ entry: E; hash: string } | null> {
+  let expectedLocal: string;
+  try {
+    expectedLocal = deriveLocalPath({
+      mirrorRoot: t.mirrorRoot,
+      nodeRoot: t.nodeRoot,
+      remotePath: t.remotePath,
+    }).normalize("NFC");
+  } catch {
+    return null;
+  }
+  const entry = takeUnmatched(byPath, expectedLocal, matchedPaths);
+  if (!entry) return null;
+  const st = await getFileState(t.fileId);
+  if (!st || st.last_synced_hash === null) return null;
+  const hash = await diskHashMatching(st.last_synced_hash, entry.local_path, entry.hash);
+  if (hash === null || hash !== st.last_synced_hash) return null;
+  return { entry, hash };
 }
 
 export async function matchDeleteTombstones<
@@ -1228,25 +1251,22 @@ export async function matchDeleteTombstones<
       if (!remotePath) continue;
       const action = t.action as string;
       const recordAlive = action === "sync_move" || action === "sync_rename";
-      let expectedLocal: string;
-      try {
-        expectedLocal = deriveLocalPath({ mirrorRoot, nodeRoot, remotePath }).normalize("NFC");
-      } catch {
-        continue;
-      }
-      const entry = takeUnmatched(entriesByLocalPath, expectedLocal, matchedPaths);
-      if (!entry) continue;
-      const st = await getFileState(t.target_id as string);
-      if (!st || st.last_synced_hash === null) continue;
-      const hash = await diskHashMatching(st.last_synced_hash, entry.local_path, entry.hash);
-      if (hash === null || hash !== st.last_synced_hash) continue;
+      const fileId = t.target_id as string;
+      const match = await matchTombstoneEntry(entriesByLocalPath, matchedPaths, {
+        mirrorRoot,
+        nodeRoot,
+        remotePath,
+        fileId,
+      });
+      if (!match) continue;
+      const { entry, hash } = match;
       if (recordAlive) {
         // The file's record moved on -- skip the tombstone if it moved
         // right back to this exact path (the move was undone), otherwise
         // a live file would get its file_state deleted out from under it.
         const cur = await db.execute({
           sql: "SELECT remote_path FROM files WHERE id = ?",
-          args: [t.target_id as string],
+          args: [fileId],
         });
         if (cur.rows.length > 0 && (cur.rows[0].remote_path as string | null) === remotePath) {
           continue;
@@ -1254,7 +1274,7 @@ export async function matchDeleteTombstones<
       }
       matchedPaths.add(entry.local_path);
       deleted.push({
-        file_id: t.target_id as string,
+        file_id: fileId,
         node_id: nodeId,
         filename: entry.filename,
         local_path: entry.local_path,
@@ -1274,9 +1294,8 @@ export async function matchDeleteTombstones<
 // different canonical hashes (Drive md5 = 32 hex, fs/sha256 = 64 hex), and a
 // cross-algorithm comparison would never match -- silently disabling the
 // tombstone cleanup on Drive-backed files. A precomputed sha256 (discovery
-// walk) is reused only when the reference is sha256 too. Exported for the
-// central engine's tombstone matcher.
-export async function diskHashMatching(
+// walk) is reused only when the reference is sha256 too.
+async function diskHashMatching(
   referenceHash: string,
   localPath: string,
   precomputedSha256?: string,

@@ -42,7 +42,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { cn } from "@/lib/utils";
 import { CornerDownLeftIcon, SquareIcon, XIcon } from "lucide-react";
 import type {
-  ChangeEvent,
   ComponentProps,
   FormEvent,
   FormEventHandler,
@@ -125,7 +124,7 @@ export const PromptInputTextarea = ({
     <InputGroupTextarea
       className={cn("field-sizing-content max-h-48 min-h-16", className)}
       name="message"
-      onChange={onChange as (e: ChangeEvent<HTMLTextAreaElement>) => void}
+      onChange={onChange}
       onCompositionEnd={handleCompositionEnd}
       onCompositionStart={handleCompositionStart}
       onKeyDown={handleKeyDown}

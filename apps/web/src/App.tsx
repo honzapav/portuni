@@ -1529,9 +1529,9 @@ export default function App() {
               <Button
                 variant="destructive"
                 size="sm"
-                onClick={async () => {
+                onClick={() => {
                   setSyncQuitGuard(null);
-                  await destroyCurrentWindow();
+                  void destroyCurrentWindow();
                 }}
               >
                 {t(($) => $.quit_guard.close_without_sync)}

@@ -7,7 +7,7 @@
 import { createClient } from "@libsql/client";
 import { createLibsqlDbClient } from "../../apps/server/infra/db-libsql.js";
 import { createPgliteDbClient } from "../../apps/server/infra/db-pglite.js";
-import type { DbClient } from "../../apps/server/infra/db.js";
+import type { DbClient, DbResultSet, DbRow } from "../../apps/server/infra/db.js";
 
 export type TestDbDriver = "libsql" | "pglite";
 
@@ -21,4 +21,25 @@ export async function openTestDb(driver: TestDbDriver = testDbDriver()): Promise
     return createPgliteDbClient();
   }
   return createLibsqlDbClient(createClient({ url: ":memory:" }));
+}
+
+// A DbClient for code paths that must not touch the database: every call
+// rejects with `failure` (default: "not used in this test"). Tests that need
+// one method spread it and override that method.
+export function unusedDbClient(failure?: Error): DbClient {
+  const fail = async (method: string): Promise<never> => {
+    throw failure ?? new Error(`DbClient.${method} not used in this test`);
+  };
+  return {
+    dialect: "sqlite",
+    execute: () => fail("execute"),
+    batch: () => fail("batch"),
+    executeMultiple: () => fail("executeMultiple"),
+    close: () => undefined,
+  };
+}
+
+// A result set carrying `rows`, for fakes that answer execute().
+export function resultSet(rows: DbRow[] = []): DbResultSet {
+  return { columns: rows[0] ? Object.keys(rows[0]) : [], rows, rowsAffected: 0, lastInsertRowid: undefined };
 }

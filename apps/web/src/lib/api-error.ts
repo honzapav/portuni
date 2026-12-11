@@ -138,7 +138,7 @@ export function parseApiError(status: number, bodyText: string, label: string): 
 // `code` field on another error type (HandoffRefusedError...).
 export function errorCode(err: unknown): string | null {
   if (err && typeof err === "object" && "code" in err) {
-    const code = (err as { code: unknown }).code;
+    const code = err.code;
     return typeof code === "string" ? code : null;
   }
   return null;
@@ -149,6 +149,12 @@ type Render = (t: TFunction<"errors">, params: ErrorParams) => string;
 // A param as display text; a missing one shows as "-" rather than "undefined".
 function s(value: string | number | undefined): string {
   return value === undefined ? "-" : String(value);
+}
+
+// A byte count as whole megabytes (MiB) for a message; "-" when missing.
+function megabytes(value: string | number | undefined): string {
+  const n = Number(value);
+  return value === undefined || !Number.isFinite(n) ? "-" : String(Math.ceil(n / (1024 * 1024)));
 }
 
 // One message per code, a complete Record so a code added to the server's
@@ -181,6 +187,8 @@ const MESSAGES: Record<DisplayErrorCode, Render> = {
   EXISTS: (t, p) => t(($) => $.EXISTS, { ns: "errors", filename: s(p.filename) }),
   FILE_MOVE_FAILED: (t, p) => t(($) => $.FILE_MOVE_FAILED, { ns: "errors", status: s(p.status) }),
   FILE_NOT_FOUND: (t) => t(($) => $.FILE_NOT_FOUND, { ns: "errors" }),
+  FILE_TOO_LARGE: (t, p) =>
+    t(($) => $.FILE_TOO_LARGE, { ns: "errors", size: megabytes(p.size), limit: megabytes(p.limit) }),
   FILE_NOT_ON_DEVICE: (t) => t(($) => $.FILE_NOT_ON_DEVICE, { ns: "errors" }),
   FILE_NO_LOCAL_COPY: (t) => t(($) => $.FILE_NO_LOCAL_COPY, { ns: "errors" }),
   FILE_NO_REMOTE_PATH: (t) => t(($) => $.FILE_NO_REMOTE_PATH, { ns: "errors" }),

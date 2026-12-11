@@ -75,10 +75,12 @@ export function startHttpServer(opts: StartHttpServerOptions = {}): HttpServerHa
   // X-Portuni-Request-Id (webview via the Rust proxy) or a fresh one, echoed
   // in the response and read by respondError, the access log and the sync
   // agent's calls to the central server.
-  const httpServer = createServer(async (req, res) => {
+  const httpServer = createServer((req, res) => {
     const requestId = requestIdFromHeader(req.headers[REQUEST_ID_HEADER.toLowerCase()]);
     res.setHeader(REQUEST_ID_HEADER, requestId);
-    await runWithRequestId(requestId, async () => {
+    // node:http ignores the listener's return value; the handler below
+    // catches its own errors, so nothing is left for a caller to await.
+    void runWithRequestId(requestId, async () => {
       try {
         await handleRequest(req, res, requestId);
       } catch (err) {
@@ -88,6 +90,15 @@ export function startHttpServer(opts: StartHttpServerOptions = {}): HttpServerHa
       }
     });
   });
+
+  // Node cuts a request it has not received in full within requestTimeout
+  // (default 5 min, https://nodejs.org/api/http.html#serverrequesttimeout).
+  // A streamed file push (#662) is read at the pace the remote accepts it,
+  // so a large file on a slow uplink takes longer than that: three hours,
+  // above what the sync agent itself waits for the largest file the limit
+  // allows (2 GiB at 256 KiB/s, central/client.ts putFileRaw). The header
+  // phase keeps its own headersTimeout (60 s).
+  httpServer.requestTimeout = 3 * 60 * 60 * 1000;
 
   async function handleRequest(req: IncomingMessage, res: ServerResponse, requestId: string): Promise<void> {
     const startedAt = requestLogging ? Date.now() : 0;
@@ -106,7 +117,7 @@ export function startHttpServer(opts: StartHttpServerOptions = {}): HttpServerHa
     if (rawPath !== "/health") {
       const limiter = getOrCreateLimiter();
       const key = rateLimitKey(
-        req.headers.authorization as string | undefined,
+        req.headers.authorization,
         req.socket.remoteAddress,
       );
       const result = limiter.check(key);
@@ -232,7 +243,8 @@ export function startHttpServer(opts: StartHttpServerOptions = {}): HttpServerHa
 
   if (registerSigint) {
     process.on("SIGINT", () => {
-      shutdown().finally(() => process.exit(0));
+      // Fire-and-forget: the process exits once shutdown settles, either way.
+      void shutdown().finally(() => process.exit(0));
     });
   }
 

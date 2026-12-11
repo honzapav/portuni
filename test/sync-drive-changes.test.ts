@@ -6,7 +6,7 @@ import { generateKeyPairSync } from "node:crypto";
 import { resetSaTokenCacheForTests } from "../apps/server/domain/sync/drive-sa-auth.js";
 
 const { privateKey: pk } = generateKeyPairSync("rsa", { modulusLength: 2048 });
-const PRIVATE_KEY_PEM = pk.export({ type: "pkcs8", format: "pem" }) as string;
+const PRIVATE_KEY_PEM = pk.export({ type: "pkcs8", format: "pem" } as const);
 
 const sa = JSON.stringify({
   type: "service_account",
@@ -89,11 +89,11 @@ describe("DriveAdapter changes()", () => {
     assert.equal(out.reset, false);
     const start = calls.find((c) => c.includes("/changes/startPageToken"));
     assert.ok(start, "expected a startPageToken call");
-    assert.ok(start!.includes("driveId=0AXy"), start);
-    assert.ok(start!.includes("supportsAllDrives=true"), start);
+    assert.ok(start.includes("driveId=0AXy"), start);
+    assert.ok(start.includes("supportsAllDrives=true"), start);
     // changes.list/getStartPageToken take no `corpora` parameter; sending one
     // makes Drive reject the request.
-    assert.ok(!start!.includes("corpora="), start);
+    assert.ok(!start.includes("corpora="), start);
   });
 
   it("a page with an upsert and a remove reports both and advances the cursor", async () => {

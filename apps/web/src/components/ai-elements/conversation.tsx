@@ -104,7 +104,8 @@ export const ConversationScrollButton = ({
   const { isAtBottom, scrollToBottom } = useStickToBottomContext();
 
   const handleScrollToBottom = useCallback(() => {
-    scrollToBottom();
+    // Resolves when the scroll animation ends; the click has nothing to wait for.
+    void scrollToBottom();
   }, [scrollToBottom]);
 
   return (

@@ -20,6 +20,7 @@ import {
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { Client } from "@libsql/client";
+import { z } from "zod";
 import { makeSharedDb } from "./helpers/shared-db.js";
 import { storeFile, statusScan } from "../apps/server/domain/sync/engine.js";
 import { registerLocalFile } from "../apps/server/domain/sync/engine.js";
@@ -89,7 +90,7 @@ async function fileRows(db: Client, nodeId: string) {
     sql: "SELECT id, filename, remote_path FROM files WHERE node_id = ? ORDER BY filename",
     args: [nodeId],
   });
-  return r.rows as unknown as Array<{ id: string; filename: string; remote_path: string }>;
+  return z.array(z.object({ id: z.string(), filename: z.string(), remote_path: z.string() })).parse(r.rows);
 }
 
 describe("watcher-observed mv (inode pairing)", () => {

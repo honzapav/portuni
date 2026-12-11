@@ -1,0 +1,46 @@
+{
+  "$comment": "Protected paths for honzapav/ci-recipe (protected-files.yml), read from the base branch. Migrations are code arrays that grow in place, so they need approval rather than immutable; the server deploy (deploy/ and what it bundles), desktop release and signing config, the web and site build configs (tauri.conf.json runs beforeBuildCommand in the release job that holds the signing secrets, so it needs approval as a whole), auth and desktop capabilities, the CI gate scripts and the lint and type-check configs that can silence a check, and all of .github and .claude (agent settings and hooks) need the label; every package.json only for its scripts (and the root's git hooks).",
+  "approval": [
+    ".github/**",
+    ".claude/**",
+    "apps/server/infra/migrations/**",
+    "apps/server/infra/schema-migrations.ts",
+    "deploy/**",
+    "scripts/backup-turso.ts",
+    "scripts/backup-turso.sh",
+    "apps/server/infra/backup.ts",
+    "apps/desktop/Entitlements.plist",
+    "apps/desktop/capabilities/**",
+    "scripts/build-sidecar.mjs",
+    "scripts/build-signed.sh",
+    "scripts/release-rollout.sh",
+    "scripts/verify-app-bundle.sh",
+    "**/tauri.conf.json",
+    "**/tauri.*.conf.json",
+    "**/vite.config.*",
+    "**/astro.config.*",
+    "**/netlify.toml",
+    "**/.npmrc",
+    "release-please-config.json",
+    "apps/server/auth/**",
+    "biome.json",
+    "biome-plugins/**",
+    ".oxlintrc.json",
+    "tools/oxlint-anti-slop/**",
+    ".fallowrc.jsonc",
+    "**/tsconfig*.json",
+    "scripts/fallow-gate.sh",
+    "scripts/agent-gate.sh",
+    "scripts/setup-deps.sh"
+  ],
+  "shrinkOnly": [
+    {
+      "path": "**/package.json",
+      "key": "scripts"
+    },
+    {
+      "path": "package.json",
+      "key": "simple-git-hooks"
+    }
+  ]
+}

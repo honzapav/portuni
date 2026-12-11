@@ -16,8 +16,6 @@
 // rather than failing the block.
 
 import { createHighlighterCore, type HighlighterCore, type ThemeRegistrationAny, type TokensResult } from "shiki/core";
-// Type-only, so it is erased at build time and pulls no grammar with it.
-import type { BundledLanguage, BundledTheme, HighlighterGeneric } from "shiki";
 import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
 
 type ThemeInput = string | ThemeRegistrationAny;
@@ -124,19 +122,16 @@ const waiting = new Map<string, Set<(result: TokensResult) => void>>();
 // has its own highlighter and called shiki's full-bundle `createHighlighter`,
 // which is the second way every grammar became reachable. It only ever uses
 // `getLoadedLanguages()` and `codeToTokens()`, both of which a core
-// highlighter has, so this drop-in keeps that file's diff to its import line.
-// The cast is the price: its types say `HighlighterGeneric<BundledLanguage,
-// BundledTheme>`, and a core highlighter is that minus the bundle it no
-// longer carries.
+// highlighter has, so it is typed as the core highlighter it is.
 export async function createHighlighter(options: {
   langs: string[];
   themes: string[];
-}): Promise<HighlighterGeneric<BundledLanguage, BundledTheme>> {
+}): Promise<HighlighterCore> {
   await Promise.all(options.langs.map((lang) => {
     const id = resolveLanguage(lang);
     return id ? ensureLanguage(id) : Promise.resolve();
   }));
-  return (await core()) as unknown as HighlighterGeneric<BundledLanguage, BundledTheme>;
+  return core();
 }
 
 export const code = {

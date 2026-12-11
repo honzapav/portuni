@@ -20,13 +20,16 @@
     "npm ci",
     "npm ci --prefix apps/web",
     "npm ci --prefix sites/docs",
+    "npm ci --prefix sites/marketing",
+    "npm --prefix sites/docs run astro -- sync",
     "scripts/desktop-dev-placeholders.sh"
   ],
   "sandboxEnv": {
     "CARGO_BUILD_JOBS": "2",
     "BASH_DEFAULT_TIMEOUT_MS": "1800000",
     "BASH_MAX_TIMEOUT_MS": "1800000",
-    "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"
+    "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+    "CLAUDE_STOP_VERIFY": "off"
   },
   "hostPreStart": [],
   "labels": {

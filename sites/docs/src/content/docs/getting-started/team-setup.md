@@ -16,7 +16,7 @@ The rest of this page describes the central-server path.
 
 ## Run the central server
 
-The central server is the same codebase as the standalone install — deployed to a host of your choosing and switched into Google auth mode. A single small VPS with a systemd unit is enough; `scripts/deploy-vps.sh` in the repo shows the shape (build locally, rsync `dist/`, restart the unit, smoke-check `/health`).
+The central server is the same codebase as the standalone install — deployed to a host of your choosing and switched into Google auth mode. A single small VPS with a systemd unit is enough; `deploy/` in the repo shows the shape (a timer on the server pulls `main`, builds a release, backs up the database, switches and restarts the unit, checks `/health`; `docs/deploy.md`).
 
 ### Google Workspace prerequisites
 

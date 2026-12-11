@@ -5,8 +5,8 @@
 
 import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { Readable, Writable } from "node:stream";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { capturingResponse, fakeRequest } from "./helpers/http-fakes.js";
 import type { AddressInfo } from "node:net";
 import WebSocket from "ws";
 import { authHeaders, useTestBearer } from "./helpers/auth.js";
@@ -19,6 +19,7 @@ import { startHttpServer, type HttpServerHandle } from "../apps/server/http/serv
 import { resetGateCachesForTesting } from "../apps/server/http/middleware.js";
 import { setSessionRuntimeForTesting } from "../apps/server/boot/session-runtime.js";
 import { NoLiveRunError, type SessionRuntime } from "../apps/server/domain/runner/session-runtime.js";
+import { unusedSessionRuntime } from "./helpers/fake-session-runtime.js";
 import type { CentralClient } from "../apps/server/domain/sync/central/client.js";
 import { createSession } from "../apps/server/domain/sessions.js";
 import type { RequestIdentity } from "../apps/server/auth/request-identity.js";
@@ -37,12 +38,13 @@ function plainErrorWithOldText(sessionId: string): Error {
   return new Error(`sendMessage: session ${sessionId} has no live run`);
 }
 
-const fakeRuntime = {
+const fakeRuntime: SessionRuntime = {
+  ...unusedSessionRuntime(),
   async sendMessage(): Promise<void> {
     throw nextError();
   },
   subscribe: () => () => undefined,
-} as unknown as SessionRuntime;
+};
 
 const identity: RequestIdentity = {
   userId: "U1",
@@ -62,27 +64,8 @@ interface Captured {
 function mockReqRes(path: string, bodyJson: unknown): { req: IncomingMessage; res: ServerResponse; captured: Captured } {
   const captured: Captured = { statusCode: 0, body: "" };
   const bodyStr = JSON.stringify(bodyJson);
-  const req = new Readable({
-    read() {
-      this.push(Buffer.from(bodyStr));
-      this.push(null);
-    },
-  }) as unknown as IncomingMessage;
-  req.method = "POST";
-  req.url = path;
-  req.headers = { "content-type": "application/json" };
-  const res = new Writable({
-    write(chunk: Buffer, _enc: string, cb: () => void) {
-      captured.body += chunk.toString();
-      cb();
-    },
-  }) as unknown as ServerResponse;
-  (res as unknown as { writeHead: (code: number) => void }).writeHead = (code: number) => {
-    captured.statusCode = code;
-  };
-  (res as unknown as { end: (data?: string) => void }).end = (data?: string) => {
-    if (data) captured.body += data;
-  };
+  const req = fakeRequest("POST", path, { "content-type": "application/json" }, bodyStr);
+  const res = capturingResponse(req, captured);
   return { req, res, captured };
 }
 

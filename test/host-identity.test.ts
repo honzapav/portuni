@@ -12,8 +12,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { Readable, Writable } from "node:stream";
-import type { IncomingMessage, ServerResponse } from "node:http";
+import { capturingResponse, fakeRequest } from "./helpers/http-fakes.js";
 import {
   DEVICE_IDENTITY_FILENAME,
   loadDeviceIdentity,
@@ -162,27 +161,8 @@ function identityOf(userId: string, scope: RequestIdentity["globalScope"] = "wri
 async function callRoute(identity: RequestIdentity, method: string, path: string, body: unknown) {
   const captured = { statusCode: 0, body: "" };
   const bodyStr = JSON.stringify(body);
-  const req = new Readable({
-    read() {
-      this.push(Buffer.from(bodyStr));
-      this.push(null);
-    },
-  }) as unknown as IncomingMessage;
-  req.method = method;
-  req.url = path;
-  req.headers = { "content-type": "application/json" };
-  const res = new Writable({
-    write(chunk: Buffer, _enc: string, cb: () => void) {
-      captured.body += chunk.toString();
-      cb();
-    },
-  }) as unknown as ServerResponse;
-  (res as unknown as { writeHead: (code: number) => void }).writeHead = (code: number) => {
-    captured.statusCode = code;
-  };
-  (res as unknown as { end: (data?: string) => void }).end = (data?: string) => {
-    if (data) captured.body += data;
-  };
+  const req = fakeRequest(method, path, { "content-type": "application/json" }, bodyStr);
+  const res = capturingResponse(req, captured);
   await routeApiRequest(req, res, new URL(`http://localhost${path}`), identity);
   return captured;
 }

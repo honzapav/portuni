@@ -1172,9 +1172,9 @@ export async function deleteFiles(db: DbClient, a: DeleteFilesArgs): Promise<Del
   const limit = Math.max(0, a.limit ?? DEFAULT_DELETE_FILES_LIMIT);
   const toProcess = selected.slice(0, limit);
   const remaining = selected.length - toProcess.length;
-  const results: Extract<DeleteFilesResult, { type: "applied" }>["files"] = new Array(
-    toProcess.length,
-  );
+  const results: Extract<DeleteFilesResult, { type: "applied" }>["files"] = new Array<
+    Extract<DeleteFilesResult, { type: "applied" }>["files"][number]
+  >(toProcess.length);
   let next = 0;
   async function worker(): Promise<void> {
     while (next < toProcess.length) {

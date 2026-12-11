@@ -16,7 +16,7 @@ function fakeFetch(
     const url = String(input);
     const { status, body, headers } = handler(url);
     return new Response(body, { status, headers });
-  }) as typeof fetch;
+  });
 }
 
 test.beforeEach(() => {
@@ -98,7 +98,7 @@ test("a redirect response is rejected, not followed (SSRF hardening)", async () 
     // A real fetch with redirect: "error" throws a TypeError when the
     // server answers with a redirect; simulate that here.
     return Promise.reject(new TypeError("Failed to fetch: redirect not allowed"));
-  }) as typeof fetch);
+  }));
   const result = await fetchClientMetadata(CLIENT_URL);
   assert.equal(result.ok, false);
   if (result.ok) return;

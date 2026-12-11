@@ -22,10 +22,34 @@ const PROMPT =
   `Zeptej se mě nástrojem AskUserQuestion na jednu otázku "Jakou barvu chceš?" s možnostmi "Červená" a "${PICK}". ` +
     "Potom odpověz jen tou barvou, kterou jsem vybral, nebo slovem NEVÍM, když odpověď nepřišla.";
 
+/**
+ * The question objects of an AskUserQuestion input, or undefined.
+ * @param {Record<string, unknown>} input
+ * @returns {unknown[] | undefined}
+ */
+function questionsOf(input) {
+  return Array.isArray(input.questions) ? input.questions : undefined;
+}
+
+/**
+ * @param {unknown} q
+ * @returns {unknown}
+ */
+function questionText(q) {
+  return q && typeof q === "object" && "question" in q ? q.question : undefined;
+}
+
+/**
+ * @param {Record<string, unknown>} input
+ * @param {string} label
+ * @returns {Record<string, string>}
+ */
 function answersFor(input, label) {
+  /** @type {Record<string, string>} */
   const answers = {};
-  for (const q of Array.isArray(input.questions) ? input.questions : []) {
-    if (q && typeof q.question === "string") answers[q.question] = label;
+  for (const q of questionsOf(input) ?? []) {
+    const text = questionText(q);
+    if (typeof text === "string") answers[text] = label;
   }
   return answers;
 }
@@ -37,7 +61,7 @@ const q = query({
     canUseTool: async (tool, input) => {
       if (tool !== "AskUserQuestion") return { behavior: "allow", updatedInput: input };
       const answers = answersFor(input, PICK);
-      console.log(`<- AskUserQuestion ${JSON.stringify(input.questions?.map((x) => x.question))}`);
+      console.log(`<- AskUserQuestion ${JSON.stringify(questionsOf(input)?.map(questionText))}`);
       console.log(`-> answers ${JSON.stringify(answers)}`);
       return { behavior: "allow", updatedInput: { ...input, answers } };
     },

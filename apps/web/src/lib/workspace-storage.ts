@@ -10,6 +10,10 @@
 
 import { isTauri } from "./backend-url";
 
+function isObject(value: unknown): value is object {
+  return typeof value === "object" && value !== null;
+}
+
 // This window's own workspace id, from its "ws:<id>" label -- synchronous,
 // no IPC round trip: the label is read straight from the metadata Tauri
 // injects into the page before any JS runs (the same field
@@ -21,10 +25,11 @@ import { isTauri } from "./backend-url";
 export function currentWorkspaceId(): string | null {
   if (!isTauri()) return null;
   try {
-    const internals = (window as unknown as {
-      __TAURI_INTERNALS__?: { metadata?: { currentWindow?: { label?: unknown } } };
-    }).__TAURI_INTERNALS__;
-    const label = internals?.metadata?.currentWindow?.label;
+    const internals = window.__TAURI_INTERNALS__;
+    const metadata = isObject(internals) && "metadata" in internals ? internals.metadata : undefined;
+    const currentWindow =
+      isObject(metadata) && "currentWindow" in metadata ? metadata.currentWindow : undefined;
+    const label = isObject(currentWindow) && "label" in currentWindow ? currentWindow.label : undefined;
     if (typeof label !== "string") return null;
     return label.startsWith("ws:") ? label.slice(3) : null;
   } catch {

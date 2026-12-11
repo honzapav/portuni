@@ -107,7 +107,7 @@ side by side, each with its own sidecar, port and credentials.
   from before this rule log one boot warning and are otherwise ignored.
 
 The central server is the same backend deployed to a VPS
-(`scripts/deploy-vps.sh`, auto-deployed from CI on `main`). It has no mirror
+(`deploy/release.sh`, pulled by the droplet from `main`; `docs/deploy.md`). It has no mirror
 folders of its own; file content it serves is Drive-direct
 (`file-content-remote.ts`).
 

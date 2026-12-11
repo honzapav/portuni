@@ -16,45 +16,77 @@ use std::fmt;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CmdError {
-    WorkspaceUnknown { id: String },
-    WorkspaceDisabled { id: String },
-    WorkspaceExists { id: String },
+    WorkspaceUnknown {
+        id: String,
+    },
+    WorkspaceDisabled {
+        id: String,
+    },
+    WorkspaceExists {
+        id: String,
+    },
     WorkspaceIdInvalid,
     WorkspaceLast,
     WorkspaceWindowOpen,
-    NotWorkspaceWindow { label: String },
+    NotWorkspaceWindow {
+        label: String,
+    },
     ConfigNotMigrated,
     ConfigMissing,
-    ConfigInvalid { detail: String },
+    ConfigInvalid {
+        detail: String,
+    },
     NotLoggedIn,
     LoginNotConfigured,
     LoginTimeout,
     LoginStateMismatch,
     LoginRejected,
     LoginNotEnabled,
-    BrowserOpenFailed { detail: String },
+    BrowserOpenFailed {
+        detail: String,
+    },
     ServerUrlRequired,
     ServerUrlInsecure,
-    ServerUrlScheme { url: String },
-    ServerUnreachable { detail: String },
-    ServerError { status: u16 },
+    ServerUrlScheme {
+        url: String,
+    },
+    ServerUnreachable {
+        detail: String,
+    },
+    ServerError {
+        status: u16,
+    },
     DesktopConfigUnavailable,
     BackendNotReady,
     SyncAgentDown,
-    BackendFailed { detail: String },
-    BackendExited { exit_code: Option<i32> },
+    BackendFailed {
+        detail: String,
+    },
+    BackendExited {
+        exit_code: Option<i32>,
+    },
     PathInvalid,
-    PathNotFound { path: String },
+    PathNotFound {
+        path: String,
+    },
     PathOutOfScope,
     NotHtml,
     NotShowtimeDeck,
     NoMirror,
     NoWipDir,
-    ShowtimeOutdated { detail: String },
+    ShowtimeOutdated {
+        detail: String,
+    },
     UnsupportedOs,
-    OpenFailed { detail: String },
-    McpInstallPartial { detail: String },
-    UrlRefused { scheme: String },
+    OpenFailed {
+        detail: String,
+    },
+    McpInstallPartial {
+        detail: String,
+    },
+    UrlRefused {
+        scheme: String,
+    },
     /// A code the central server or the sidecar answered with, passed on
     /// unchanged (the web knows the server's codes).
     Remote {
@@ -196,7 +228,10 @@ impl fmt::Display for CmdError {
             WorkspaceDisabled { id } => write!(f, "workspace '{id}' is disabled"),
             WorkspaceExists { id } => write!(f, "workspace '{id}' already exists"),
             WorkspaceIdInvalid => {
-                write!(f, "invalid workspace id (use lowercase letters, digits, dashes)")
+                write!(
+                    f,
+                    "invalid workspace id (use lowercase letters, digits, dashes)"
+                )
             }
             WorkspaceLast => write!(f, "cannot delete the last workspace"),
             WorkspaceWindowOpen => write!(f, "close the workspace's window first"),
@@ -208,7 +243,10 @@ impl fmt::Display for CmdError {
             ConfigInvalid { detail } => write!(f, "config.json: {detail}"),
             NotLoggedIn => write!(f, "not logged in"),
             LoginNotConfigured => {
-                write!(f, "server_url and google_client_id must be set in config.json")
+                write!(
+                    f,
+                    "server_url and google_client_id must be set in config.json"
+                )
             }
             LoginTimeout => write!(f, "login timed out waiting for browser callback (120 s)"),
             LoginStateMismatch => write!(f, "CSRF: state parameter mismatch"),
@@ -242,7 +280,10 @@ impl fmt::Display for CmdError {
             NoMirror => write!(f, "the node has no mirror on this device"),
             NoWipDir => write!(f, "mirror has no wip/ directory"),
             ShowtimeOutdated { detail } => {
-                write!(f, "Showtime cannot take a deck from Portuni, update it ({detail})")
+                write!(
+                    f,
+                    "Showtime cannot take a deck from Portuni, update it ({detail})"
+                )
             }
             UnsupportedOs => write!(f, "unsupported OS"),
             OpenFailed { detail } => write!(f, "open failed: {detail}"),
@@ -348,8 +389,16 @@ mod tests {
     #[test]
     fn every_code_has_an_english_and_czech_message() {
         for err in every_variant() {
-            assert!(catalog_has(EN_ERRORS, err.code()), "en/errors.json lacks {}", err.code());
-            assert!(catalog_has(CS_ERRORS, err.code()), "cs/errors.json lacks {}", err.code());
+            assert!(
+                catalog_has(EN_ERRORS, err.code()),
+                "en/errors.json lacks {}",
+                err.code()
+            );
+            assert!(
+                catalog_has(CS_ERRORS, err.code()),
+                "cs/errors.json lacks {}",
+                err.code()
+            );
         }
     }
 
@@ -381,7 +430,10 @@ mod tests {
     fn a_plain_string_becomes_unknown_detail_with_the_text() {
         let err: CmdError = "disk full".to_string().into();
         assert_eq!(err.code(), "UNKNOWN_DETAIL");
-        assert_eq!(err.params().get("detail").map(String::as_str), Some("disk full"));
+        assert_eq!(
+            err.params().get("detail").map(String::as_str),
+            Some("disk full")
+        );
     }
 
     #[test]

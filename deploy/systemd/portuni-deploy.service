@@ -1,0 +1,29 @@
+# Deployment of the Portuni server from main (deploy/release.sh, docs/deploy.md).
+# Started by portuni-deploy.timer; a oneshot unit never runs twice at the same
+# time, and release.sh holds a lock against a run by hand. Runs as the service
+# user: its only privilege is the sudo rule deploy/sudoers.d/portuni.
+# Installed by a human as /etc/systemd/system/portuni-deploy.service.
+[Unit]
+Description=Portuni: deploy the tip of main
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=portuni
+Group=portuni
+# The server's variables (Turso for the backup) and the deploy's (reports,
+# optional GITHUB_TOKEN). release.sh reads neither file itself when the
+# variables are already set.
+EnvironmentFile=/etc/portuni/portuni.env
+EnvironmentFile=-/etc/portuni/deploy.env
+Environment=SERVER_ENV=/dev/null
+Environment=DEPLOY_ENV=/dev/null
+# The release script of the deployed release: a new version applies from the
+# next run.
+ExecStart=/opt/portuni/current/deploy/release.sh
+# 0 deployed or nothing to do, 10 waits (reported once per target SHA).
+SuccessExitStatus=10
+TimeoutStartSec=30min
+Nice=10
+# No NoNewPrivileges= here: the restart goes through sudo, which needs it off.

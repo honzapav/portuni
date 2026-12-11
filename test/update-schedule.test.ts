@@ -16,29 +16,42 @@ import {
 // + delay and hand back an incrementing id; advance() runs every timer
 // whose delay has now elapsed (repeating for interval timers), the same
 // shape a real fake-timer library provides but self-contained here.
+// A genuine timer handle that never fires (created and cleared at once),
+// used by the fakes below only as an identity key.
+function inertTimeout(): ReturnType<typeof setTimeout> {
+  const handle = setTimeout(noop, 0);
+  clearTimeout(handle);
+  return handle;
+}
+
+function inertInterval(): ReturnType<typeof setInterval> {
+  const handle = setInterval(noop, 60_000);
+  clearInterval(handle);
+  return handle;
+}
+
 function fakeTimers() {
   let now = 0;
-  let nextId = 1;
-  const timeouts = new Map<number, { fn: () => void; at: number }>();
-  const intervals = new Map<number, { fn: () => void; every: number; nextAt: number }>();
+  const timeouts = new Map<ReturnType<typeof setTimeout>, { fn: () => void; at: number }>();
+  const intervals = new Map<ReturnType<typeof setInterval>, { fn: () => void; every: number; nextAt: number }>();
 
   return {
     deps: {
       setTimeout: (fn: () => void, ms: number) => {
-        const id = nextId++;
+        const id = inertTimeout();
         timeouts.set(id, { fn, at: now + ms });
-        return id as unknown as ReturnType<typeof setTimeout>;
+        return id;
       },
       clearTimeout: (id: ReturnType<typeof setTimeout>) => {
-        timeouts.delete(id as unknown as number);
+        timeouts.delete(id);
       },
       setInterval: (fn: () => void, ms: number) => {
-        const id = nextId++;
+        const id = inertInterval();
         intervals.set(id, { fn, every: ms, nextAt: now + ms });
-        return id as unknown as ReturnType<typeof setInterval>;
+        return id;
       },
       clearInterval: (id: ReturnType<typeof setInterval>) => {
-        intervals.delete(id as unknown as number);
+        intervals.delete(id);
       },
     },
     advance(ms: number) {
@@ -165,7 +178,7 @@ function webkitLikeWindow() {
     setTimeout(this: unknown, _fn: () => void, _ms: number) {
       if (this !== win) throw new TypeError("Can only call Window.setTimeout on instances of Window");
       calls.push("setTimeout");
-      return 1 as unknown as ReturnType<typeof setTimeout>;
+      return inertTimeout();
     },
     clearTimeout(this: unknown, _id: ReturnType<typeof setTimeout>) {
       if (this !== win) throw new TypeError("Can only call Window.clearTimeout on instances of Window");
@@ -174,7 +187,7 @@ function webkitLikeWindow() {
     setInterval(this: unknown, _fn: () => void, _ms: number) {
       if (this !== win) throw new TypeError("Can only call Window.setInterval on instances of Window");
       calls.push("setInterval");
-      return 2 as unknown as ReturnType<typeof setInterval>;
+      return inertInterval();
     },
     clearInterval(this: unknown, _id: ReturnType<typeof setInterval>) {
       if (this !== win) throw new TypeError("Can only call Window.clearInterval on instances of Window");

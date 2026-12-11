@@ -1,0 +1,5 @@
+# Sudo rule of the service user (docs/deploy.md): release.sh restarts the server
+# after switching `current` (DEPLOY_UNIT, SYSTEMCTL="sudo -n systemctl") and
+# nothing else. Installed by a human as /etc/sudoers.d/portuni (root:root, 0440),
+# checked with `visudo -cf` before.
+portuni ALL=(root) NOPASSWD: /usr/bin/systemctl restart portuni.service

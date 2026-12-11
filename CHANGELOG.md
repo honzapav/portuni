@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.33.0](https://github.com/honzapav/portuni/compare/v0.32.4...v0.33.0) (2026-12-11)
+
+
+### Features
+
+* **deploy:** deploy the server by pull from the droplet ([#675](https://github.com/honzapav/portuni/issues/675)) ([97b5d85](https://github.com/honzapav/portuni/commit/97b5d8524466da05d07e9cc10bff352a5754a51c))
+
+
+### Bug Fixes
+
+* **deps:** bump glob to 14.0.6 (GHSA-qxr8-q827-836c) ([#669](https://github.com/honzapav/portuni/issues/669)) ([e08caee](https://github.com/honzapav/portuni/commit/e08caee56b646a504db9cc1c54095035f5e3037d))
+* **deps:** bump ws, terser, cookie and override minimatch in apps/web ([#671](https://github.com/honzapav/portuni/issues/671)) ([caca1aa](https://github.com/honzapav/portuni/commit/caca1aa44da6ab67abfe8db4fbf86bbb999e0d99))
+* **deps:** override css-what to 8.1.0 in sites ([#690](https://github.com/honzapav/portuni/issues/690)) ([4286805](https://github.com/honzapav/portuni/commit/4286805b70d4072c41b6be4b72dd7bb149026712))
+
+## [0.32.4](https://github.com/honzapav/portuni/compare/v0.32.3...v0.32.4) (2026-11-27)
+
+
+### Bug Fixes
+
+* **sync:** stream large file pushes to central and upload them to Drive in resumable chunks ([#665](https://github.com/honzapav/portuni/issues/665)) ([bf8dee8](https://github.com/honzapav/portuni/commit/bf8dee829fab4dcde3b7efdc67f9a1ea1f5970bc))
+
 ## [0.32.3](https://github.com/honzapav/portuni/compare/v0.32.2...v0.32.3) (2026-11-14)
 
 

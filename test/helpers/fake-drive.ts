@@ -147,10 +147,15 @@ export class FakeDrive {
   }
 
   private async multipart(req: RequestInit): Promise<{ metadata: Record<string, unknown>; content: Buffer }> {
-    const headers = new Headers(req.headers as HeadersInit);
+    const headers = new Headers(req.headers);
     const boundary = /boundary=(.+)$/.exec(headers.get("Content-Type") ?? "")?.[1];
     if (!boundary) throw new Error("fake drive: multipart without boundary");
-    const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.from(req.body as unknown as Uint8Array);
+    const body = req.body;
+    let raw: Buffer;
+    if (Buffer.isBuffer(body)) raw = body;
+    else if (typeof body === "string" || body instanceof Uint8Array) raw = Buffer.from(body);
+    else if (body instanceof ArrayBuffer) raw = Buffer.from(body);
+    else throw new Error("fake drive: unsupported multipart body");
     const marker = Buffer.from(`--${boundary}`);
     const parts: Buffer[] = [];
     let pos = raw.indexOf(marker);

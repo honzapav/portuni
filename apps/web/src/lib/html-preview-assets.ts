@@ -458,7 +458,7 @@ function collectAssetSlots(doc: Document): AssetSlot[] {
         kind,
         value,
         set: (v: string | null) => (v === null ? el.removeAttribute(name) : el.setAttribute(name, v)),
-      } as AssetSlot);
+      });
     }
   };
   attr('link[href][rel~="stylesheet" i]', "href", "url");

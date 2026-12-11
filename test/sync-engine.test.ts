@@ -115,9 +115,9 @@ describe("storeFile v3 (sync_key paths)", () => {
     const r = await storeFile(db, { userId: "U1", nodeId, localPath: src });
     const state = await getFileState(r.file_id);
     assert.ok(state);
-    assert.equal(state!.last_synced_hash, sha256Buffer(Buffer.from("hash-me")));
-    assert.equal(state!.cached_local_hash, state!.last_synced_hash);
-    assert.ok(state!.cached_size !== null && state!.cached_mtime !== null);
+    assert.equal(state.last_synced_hash, sha256Buffer(Buffer.from("hash-me")));
+    assert.equal(state.cached_local_hash, state.last_synced_hash);
+    assert.ok(state.cached_size !== null && state.cached_mtime !== null);
   });
 });
 
@@ -223,7 +223,7 @@ describe("previewNode", () => {
     const r = await previewNode(db, { userId: "U1", nodeId });
     const entry = r.files.find((f) => f.file_id === stored.file_id);
     assert.ok(entry);
-    assert.equal(entry!.status, "unchanged");
+    assert.equal(entry.status, "unchanged");
   });
 });
 

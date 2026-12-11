@@ -234,7 +234,7 @@ describe("Access checks on the eight previously-unguarded write tools", () => {
       sql: "SELECT COUNT(*) AS cnt FROM nodes WHERE name = 'SneakyNode'",
       args: [],
     });
-    assert.equal(rows.rows[0].cnt as number, 0);
+    assert.equal(rows.rows[0].cnt, 0);
   });
 
   test("portuni_create_node: member under the same organization_id succeeds", async () => {
@@ -250,7 +250,7 @@ describe("Access checks on the eight previously-unguarded write tools", () => {
       sql: "SELECT COUNT(*) AS cnt FROM nodes WHERE name = 'LegitNode'",
       args: [],
     });
-    assert.equal(rows.rows[0].cnt as number, 1);
+    assert.equal(rows.rows[0].cnt, 1);
   });
 
   test("portuni_store: outsider on the restricted node gets not-found, no file row created", async () => {
@@ -267,7 +267,7 @@ describe("Access checks on the eight previously-unguarded write tools", () => {
       sql: "SELECT COUNT(*) AS cnt FROM files WHERE node_id = ? AND filename = 'outsider-note.md'",
       args: [restrictedNodeId],
     });
-    assert.equal(rows.rows[0].cnt as number, 0);
+    assert.equal(rows.rows[0].cnt, 0);
   });
 
   test("portuni_pull: outsider file_id and node_id modes on the restricted node get not-found", async () => {
@@ -386,7 +386,7 @@ describe("Access checks on the eight previously-unguarded write tools", () => {
       sql: "SELECT COUNT(*) AS cnt FROM files WHERE node_id = ? AND remote_path = ?",
       args: [restrictedNodeId, adoptRemotePath],
     });
-    assert.equal(rows.rows[0].cnt as number, 0);
+    assert.equal(rows.rows[0].cnt, 0);
 
     const memberResult = await memberClient.callTool({
       name: "portuni_adopt_files",
@@ -422,7 +422,7 @@ describe("Access checks on the eight previously-unguarded write tools", () => {
       sql: "SELECT COUNT(*) AS cnt FROM files WHERE id = ?",
       args: [deleteFileId],
     });
-    assert.equal(rows.rows[0].cnt as number, 1, "file must still exist");
+    assert.equal(rows.rows[0].cnt, 1, "file must still exist");
 
     const memberResult = await rawMember.callTool({
       name: "portuni_delete_file",

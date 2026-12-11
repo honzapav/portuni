@@ -185,7 +185,7 @@ test("listDomainGroups coalesces concurrent cold-cache fetches into a single lis
   const p1 = adapter.listDomainGroups("eng");
   const p2 = adapter.listDomainGroups("eng");
   assert.ok(resolveFetch, "listAllGroups must have been invoked synchronously by both callers");
-  resolveFetch!([{ id: "1", email: "eng@workflow.ooo", name: "Engineering" }]);
+  resolveFetch([{ id: "1", email: "eng@workflow.ooo", name: "Engineering" }]);
   const [r1, r2] = await Promise.all([p1, p2]);
 
   assert.equal(allGroupsCalls, 1, "concurrent cold-cache calls must coalesce into one fetch");
@@ -255,7 +255,7 @@ test("listDomainGroups: concurrent calls with different queries share one fetch,
   const pEng = adapter.listDomainGroups("eng");
   const pSales = adapter.listDomainGroups("sales");
   assert.ok(resolveFetch, "listAllGroups must have been invoked synchronously by both callers");
-  resolveFetch!([
+  resolveFetch([
     { id: "1", email: "eng-team@workflow.ooo", name: "Engineering Team" },
     { id: "2", email: "sales@workflow.ooo", name: "Sales" },
   ]);
@@ -304,14 +304,14 @@ test("verify accepts domain with whitespace in allowed list after trim", async (
 test("createGoogleAdapter parses PORTUNI_ALLOWED_DOMAINS as a comma list, trimmed and lowercased", () => {
   const domains = parseAllowedDomains({
     PORTUNI_ALLOWED_DOMAINS: "workflow.ooo, Tempo.ooo",
-  } as NodeJS.ProcessEnv);
+  });
   assert.deepEqual(domains, ["workflow.ooo", "tempo.ooo"]);
 });
 
 test("createGoogleAdapter falls back to the singular PORTUNI_ALLOWED_DOMAIN when plural is unset", () => {
   const domains = parseAllowedDomains({
     PORTUNI_ALLOWED_DOMAIN: "workflow.ooo",
-  } as NodeJS.ProcessEnv);
+  });
   assert.deepEqual(domains, ["workflow.ooo"]);
 });
 
@@ -319,7 +319,7 @@ test("createGoogleAdapter prefers PORTUNI_ALLOWED_DOMAINS over the singular fall
   const domains = parseAllowedDomains({
     PORTUNI_ALLOWED_DOMAINS: "workflow.ooo,tempo.ooo",
     PORTUNI_ALLOWED_DOMAIN: "evil.com",
-  } as NodeJS.ProcessEnv);
+  });
   assert.deepEqual(domains, ["workflow.ooo", "tempo.ooo"]);
 });
 
@@ -328,7 +328,7 @@ test("createGoogleAdapter throws when neither PORTUNI_ALLOWED_DOMAINS nor PORTUN
     () =>
       createGoogleAdapter({
         PORTUNI_GOOGLE_CLIENT_IDS: "client-1",
-      } as NodeJS.ProcessEnv),
+      }),
     /PORTUNI_ALLOWED_DOMAINS is required/,
   );
 });
@@ -436,7 +436,7 @@ test("createGoogleAdapter wires interactiveLogin only when client id, secret and
     PORTUNI_ALLOWED_DOMAINS: "workflow.ooo",
     PORTUNI_GOOGLE_SA_KEY_JSON: JSON.stringify({ client_email: "sa@x", private_key: "k" }),
     PORTUNI_GOOGLE_IMPERSONATE: "admin@workflow.ooo",
-  } as NodeJS.ProcessEnv);
+  });
   assert.equal(withoutOauthVars.interactiveLogin, undefined);
 
   const withOauthVars = createGoogleAdapter({
@@ -447,6 +447,6 @@ test("createGoogleAdapter wires interactiveLogin only when client id, secret and
     PORTUNI_OAUTH_GOOGLE_CLIENT_ID: "oauth-client",
     PORTUNI_OAUTH_GOOGLE_CLIENT_SECRET: "oauth-secret",
     PORTUNI_PUBLIC_URL: "https://api.portuni.com",
-  } as NodeJS.ProcessEnv);
+  });
   assert.notEqual(withOauthVars.interactiveLogin, undefined);
 });

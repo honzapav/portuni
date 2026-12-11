@@ -13,6 +13,12 @@
     "apps/server/mcp/stdio-entry.ts"
   ],
 
+  // Lint tooling, not app code: the Oxlint JS plugin that .oxlintrc.json
+  // loads through jsPlugins (vendored, see its README).
+  // @oxlint/plugins is imported only there.
+  "ignorePatterns": ["tools/oxlint-anti-slop/**"],
+  "ignoreDependencies": ["@oxlint/plugins"],
+
   // Complexity is reported, never a gate: unused code and new duplication are
   // what scripts/fallow-gate.sh fails on.
   "rules": {

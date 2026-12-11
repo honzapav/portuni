@@ -40,8 +40,8 @@ describe("centralFetch trail and request id", () => {
     assert.equal(calls.length, 1);
     assert.equal(calls[0].cmd, "central_request");
     const id = calls[0].args?.requestId;
-    assert.equal(typeof id, "string");
-    assert.match(id as string, /^[0-9A-HJKMNP-TV-Z]{26}$/);
+    assert.ok(typeof id === "string", `requestId is ${typeof id}`);
+    assert.match(id, /^[0-9A-HJKMNP-TV-Z]{26}$/);
     assert.deepEqual(calls[0].args?.body, { label: "test" });
 
     const entry = lastApiEntry();

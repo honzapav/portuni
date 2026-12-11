@@ -10,6 +10,8 @@ import { createClient } from "@libsql/client";
 import { runMigration036 } from "../apps/server/infra/schema-migrations.js";
 import { getSession } from "../apps/server/domain/sessions.js";
 import { makeSharedDb } from "./helpers/shared-db.js";
+import { resultSet, unusedDbClient } from "./helpers/db.js";
+import type { DbClient, InStatement } from "../apps/server/infra/db.js";
 
 describe("migration 036 sessions.state gains 'draft'", () => {
   it("fresh install already allows 'draft'", async () => {
@@ -122,17 +124,18 @@ describe("migration 036 is a single-connection rebuild", () => {
   it("issues the rebuild through executeMultiple, not statement by statement", async () => {
     const scripts: string[] = [];
     const statements: string[] = [];
-    const fake = {
-      async execute(stmt: unknown) {
-        const sql = typeof stmt === "string" ? stmt : (stmt as { sql: string }).sql;
+    const fake: DbClient = {
+      ...unusedDbClient(),
+      async execute(stmt: InStatement) {
+        const sql = typeof stmt === "string" ? stmt : stmt.sql;
         statements.push(sql);
-        return { rows: [] };
+        return resultSet();
       },
       async executeMultiple(script: string) {
         scripts.push(script);
       },
     };
-    await runMigration036(fake as unknown as Parameters<typeof runMigration036>[0]);
+    await runMigration036(fake);
 
     assert.equal(scripts.length, 1, "the rebuild must be exactly one script");
     const script = scripts[0];

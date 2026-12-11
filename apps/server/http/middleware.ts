@@ -12,6 +12,7 @@ import {
   type BearerCheck,
 } from "../infra/auth-config.js";
 import { LocalModeNoRemoteError } from "../domain/sync/types.js";
+import { FileTooLargeError } from "../domain/sync/file-size-limit.js";
 import { SessionNotFoundError } from "../domain/runner/session-errors.js";
 import { getDb } from "../infra/db.js";
 import { constraintViolation } from "../infra/sql.js";
@@ -312,6 +313,10 @@ export function respondError(res: ServerResponse, ctx: string, err: unknown): vo
     writeApiError(res, 409, err.code, err.message, undefined, withId);
     return;
   }
+  if (err instanceof FileTooLargeError) {
+    writeApiError(res, 413, "FILE_TOO_LARGE", err.message, err.params, withId);
+    return;
+  }
   // Every session verb, on both routers: a session the record store does
   // not return is the access rule's 404, never a 500.
   if (err instanceof SessionNotFoundError) {
@@ -331,7 +336,7 @@ export function respondError(res: ServerResponse, ctx: string, err: unknown): vo
 }
 
 function bearer(req: IncomingMessage): string {
-  const header = (req.headers.authorization as string | undefined) ?? "";
+  const header = req.headers.authorization ?? "";
   return header.startsWith("Bearer ") ? header.slice("Bearer ".length).trim() : "";
 }
 
@@ -394,7 +399,7 @@ export async function checkUpgradeAuth(req: IncomingMessage): Promise<UpgradeAut
   }
   const identity = await resolveRequestIdentity(
     ctx,
-    req.headers.authorization as string | undefined,
+    req.headers.authorization,
   );
   if (!identity) return { ok: false, status: 401, identity: null };
   return { ok: true, status: 101, identity };
@@ -409,7 +414,7 @@ export async function applyGates(
   res: ServerResponse,
 ): Promise<RequestIdentity | "handled"> {
   const hostHeader = (req.headers.host ?? "").toLowerCase();
-  const origin = (req.headers.origin as string | undefined) ?? null;
+  const origin = req.headers.origin ?? null;
 
   // Host allowlist BEFORE URL parsing: a malformed Host header (e.g. "[")
   // makes `new URL()` throw, which used to escape the async handler as an
@@ -466,7 +471,7 @@ export async function applyGates(
     }
     const identity = await resolveRequestIdentity(
       ctx,
-      req.headers.authorization as string | undefined,
+      req.headers.authorization,
     );
     if (!identity) {
       respondUnauthorized(res, ctx, url.pathname);
@@ -491,7 +496,7 @@ export async function applyGates(
   }
   const identity = await resolveRequestIdentity(
     ctx,
-    req.headers.authorization as string | undefined,
+    req.headers.authorization,
   );
   if (!identity) {
     respondUnauthorized(res, ctx, url.pathname);

@@ -102,7 +102,7 @@ beforeEach(() => {
       status: found.status ?? 200,
       headers: { "Content-Type": "application/json" },
     });
-  }) as typeof globalThis.fetch;
+  });
 });
 
 afterEach(() => {
@@ -354,7 +354,7 @@ describe("scenario 6b: a draft deleted from any surface leaves the store at once
       const res = await recorded(...args);
       answered();
       return res;
-    }) as typeof globalThis.fetch;
+    });
 
     deleteDraftSession("d1");
 

@@ -234,19 +234,18 @@ pub fn upsert_vibe_config(
         .as_table_mut()
         .entry("mcp_servers")
         .or_insert(Item::Value(Value::Array(Array::new())));
-    let arr = match item {
-        Item::Value(Value::Array(a)) => a,
-        // Empty/None slot we just inserted resolves to the arm above; any
-        // other shape means the user has mcp_servers as [[table]] blocks
-        // or a scalar — refuse rather than silently corrupt their config.
-        _ => {
-            return Err(
+    let arr =
+        match item {
+            Item::Value(Value::Array(a)) => a,
+            // Empty/None slot we just inserted resolves to the arm above; any
+            // other shape means the user has mcp_servers as [[table]] blocks
+            // or a scalar — refuse rather than silently corrupt their config.
+            _ => return Err(
                 "~/.vibe/config.toml has mcp_servers in an unexpected form (expected an array); \
                  refusing to edit automatically — add the Portuni server manually"
                     .to_string(),
-            )
-        }
-    };
+            ),
+        };
 
     // Drop any prior entry with the same name so re-installs don't
     // accumulate.
@@ -319,9 +318,13 @@ mod claude_tests {
 
     #[test]
     fn upserts_into_empty_file() {
-        let out = upsert_claude_config(None, "portuni", "http://127.0.0.1:47011/mcp", "abc").unwrap();
+        let out =
+            upsert_claude_config(None, "portuni", "http://127.0.0.1:47011/mcp", "abc").unwrap();
         let v: Value = serde_json::from_str(&out).unwrap();
-        assert_eq!(v["mcpServers"]["portuni"]["url"], "http://127.0.0.1:47011/mcp");
+        assert_eq!(
+            v["mcpServers"]["portuni"]["url"],
+            "http://127.0.0.1:47011/mcp"
+        );
         assert_eq!(
             v["mcpServers"]["portuni"]["headers"]["Authorization"],
             "Bearer abc"
@@ -358,11 +361,21 @@ mod claude_tests {
 
     #[test]
     fn upserts_named_entry_and_removal() {
-        let out = upsert_claude_config(None, "portuni-honzapav", "http://127.0.0.1:47012/mcp", "abc").unwrap();
+        let out = upsert_claude_config(
+            None,
+            "portuni-honzapav",
+            "http://127.0.0.1:47012/mcp",
+            "abc",
+        )
+        .unwrap();
         let v: Value = serde_json::from_str(&out).unwrap();
-        assert_eq!(v["mcpServers"]["portuni-honzapav"]["url"], "http://127.0.0.1:47012/mcp");
+        assert_eq!(
+            v["mcpServers"]["portuni-honzapav"]["url"],
+            "http://127.0.0.1:47012/mcp"
+        );
         // Two entries coexist.
-        let out2 = upsert_claude_config(Some(&out), "portuni", "http://127.0.0.1:47011/mcp", "xyz").unwrap();
+        let out2 = upsert_claude_config(Some(&out), "portuni", "http://127.0.0.1:47011/mcp", "xyz")
+            .unwrap();
         let v2: Value = serde_json::from_str(&out2).unwrap();
         assert!(v2["mcpServers"]["portuni"].is_object());
         assert!(v2["mcpServers"]["portuni-honzapav"].is_object());
@@ -380,7 +393,13 @@ mod codex_tests {
 
     #[test]
     fn writes_block_to_empty_file() {
-        let out = upsert_codex_config(None, "portuni", "http://127.0.0.1:47011/mcp", "PORTUNI_MCP_TOKEN").unwrap();
+        let out = upsert_codex_config(
+            None,
+            "portuni",
+            "http://127.0.0.1:47011/mcp",
+            "PORTUNI_MCP_TOKEN",
+        )
+        .unwrap();
         assert!(out.contains(&codex_marker("portuni")));
         assert!(out.contains("[mcp_servers.portuni]"));
         assert!(out.contains("url = \"http://127.0.0.1:47011/mcp\""));
@@ -393,7 +412,13 @@ mod codex_tests {
     #[test]
     fn appends_block_preserving_other_sections() {
         let existing = "[other]\nfoo = 1\n";
-        let out = upsert_codex_config(Some(existing), "portuni", "http://x/mcp", "PORTUNI_MCP_TOKEN").unwrap();
+        let out = upsert_codex_config(
+            Some(existing),
+            "portuni",
+            "http://x/mcp",
+            "PORTUNI_MCP_TOKEN",
+        )
+        .unwrap();
         assert!(out.contains("[other]"));
         assert!(out.contains("foo = 1"));
         assert!(out.contains("[mcp_servers.portuni]"));
@@ -401,8 +426,15 @@ mod codex_tests {
 
     #[test]
     fn replaces_existing_managed_block_idempotently() {
-        let first = upsert_codex_config(None, "portuni", "http://old/mcp", "PORTUNI_MCP_TOKEN").unwrap();
-        let second = upsert_codex_config(Some(&first), "portuni", "http://new/mcp", "PORTUNI_MCP_TOKEN").unwrap();
+        let first =
+            upsert_codex_config(None, "portuni", "http://old/mcp", "PORTUNI_MCP_TOKEN").unwrap();
+        let second = upsert_codex_config(
+            Some(&first),
+            "portuni",
+            "http://new/mcp",
+            "PORTUNI_MCP_TOKEN",
+        )
+        .unwrap();
         assert!(second.contains("http://new/mcp"));
         assert!(!second.contains("http://old/mcp"));
         // Marker must remain exactly once.
@@ -411,11 +443,18 @@ mod codex_tests {
 
     #[test]
     fn short_name_ops_do_not_touch_longer_prefixed_block() {
-        let long = upsert_codex_config(None, "portuni-honzapav", "http://y/mcp", "PORTUNI_MCP_TOKEN_HONZAPAV").unwrap();
+        let long = upsert_codex_config(
+            None,
+            "portuni-honzapav",
+            "http://y/mcp",
+            "PORTUNI_MCP_TOKEN_HONZAPAV",
+        )
+        .unwrap();
         // Upserting the SHORT name must append a new block, not corrupt the
         // long one ("portuni" marker is a string prefix of the
         // "portuni-honzapav" marker).
-        let both = upsert_codex_config(Some(&long), "portuni", "http://x/mcp", "PORTUNI_MCP_TOKEN").unwrap();
+        let both = upsert_codex_config(Some(&long), "portuni", "http://x/mcp", "PORTUNI_MCP_TOKEN")
+            .unwrap();
         assert!(both.contains("[mcp_servers.portuni-honzapav]"));
         assert!(both.contains("url = \"http://y/mcp\""));
         assert!(both.contains("[mcp_servers.portuni]\n"));
@@ -428,7 +467,13 @@ mod codex_tests {
     #[test]
     fn two_named_blocks_coexist_and_remove_targets_one() {
         let a = upsert_codex_config(None, "portuni", "http://x/mcp", "PORTUNI_MCP_TOKEN").unwrap();
-        let b = upsert_codex_config(Some(&a), "portuni-honzapav", "http://y/mcp", "PORTUNI_MCP_TOKEN_HONZAPAV").unwrap();
+        let b = upsert_codex_config(
+            Some(&a),
+            "portuni-honzapav",
+            "http://y/mcp",
+            "PORTUNI_MCP_TOKEN_HONZAPAV",
+        )
+        .unwrap();
         assert!(b.contains("[mcp_servers.portuni]"));
         assert!(b.contains("[mcp_servers.portuni-honzapav]"));
         assert!(b.contains("bearer_token_env_var = \"PORTUNI_MCP_TOKEN_HONZAPAV\""));
@@ -457,21 +502,45 @@ mod vibe_tests {
 
     #[test]
     fn writes_valid_toml_into_empty_file() {
-        let out = upsert_vibe_config(None, "portuni", "http://127.0.0.1:47011/mcp", "PORTUNI_MCP_TOKEN").unwrap();
+        let out = upsert_vibe_config(
+            None,
+            "portuni",
+            "http://127.0.0.1:47011/mcp",
+            "PORTUNI_MCP_TOKEN",
+        )
+        .unwrap();
         let entries = named_entries(&out, "portuni");
         assert_eq!(entries.len(), 1);
         let e = &entries[0];
-        assert_eq!(e.get("transport").and_then(Value::as_str), Some("streamable-http"));
-        assert_eq!(e.get("url").and_then(Value::as_str), Some("http://127.0.0.1:47011/mcp"));
-        assert_eq!(e.get("api_key_env").and_then(Value::as_str), Some("PORTUNI_MCP_TOKEN"));
-        assert_eq!(e.get("api_key_format").and_then(Value::as_str), Some("Bearer {token}"));
+        assert_eq!(
+            e.get("transport").and_then(Value::as_str),
+            Some("streamable-http")
+        );
+        assert_eq!(
+            e.get("url").and_then(Value::as_str),
+            Some("http://127.0.0.1:47011/mcp")
+        );
+        assert_eq!(
+            e.get("api_key_env").and_then(Value::as_str),
+            Some("PORTUNI_MCP_TOKEN")
+        );
+        assert_eq!(
+            e.get("api_key_format").and_then(Value::as_str),
+            Some("Bearer {token}")
+        );
     }
 
     #[test]
     fn merges_into_existing_empty_array_preserving_other_keys() {
         // Mirrors Vibe's real default: lots of keys plus `mcp_servers = []`.
         let existing = "active_model = \"mistral-medium-3.5\"\nmcp_servers = []\n\n[project_context]\ndefault_commit_count = 5\n";
-        let out = upsert_vibe_config(Some(existing), "portuni", "http://x/mcp", "PORTUNI_MCP_TOKEN").unwrap();
+        let out = upsert_vibe_config(
+            Some(existing),
+            "portuni",
+            "http://x/mcp",
+            "PORTUNI_MCP_TOKEN",
+        )
+        .unwrap();
         assert_eq!(named_entries(&out, "portuni").len(), 1);
         let doc: DocumentMut = out.parse().unwrap();
         assert_eq!(doc["active_model"].as_str(), Some("mistral-medium-3.5"));
@@ -480,18 +549,40 @@ mod vibe_tests {
 
     #[test]
     fn reinstall_is_idempotent() {
-        let first = upsert_vibe_config(Some("mcp_servers = []\n"), "portuni", "http://old/mcp", "PORTUNI_MCP_TOKEN").unwrap();
-        let second = upsert_vibe_config(Some(&first), "portuni", "http://new/mcp", "PORTUNI_MCP_TOKEN").unwrap();
+        let first = upsert_vibe_config(
+            Some("mcp_servers = []\n"),
+            "portuni",
+            "http://old/mcp",
+            "PORTUNI_MCP_TOKEN",
+        )
+        .unwrap();
+        let second = upsert_vibe_config(
+            Some(&first),
+            "portuni",
+            "http://new/mcp",
+            "PORTUNI_MCP_TOKEN",
+        )
+        .unwrap();
         let entries = named_entries(&second, "portuni");
         assert_eq!(entries.len(), 1, "no duplicate portuni entries");
-        assert_eq!(entries[0].get("url").and_then(Value::as_str), Some("http://new/mcp"));
+        assert_eq!(
+            entries[0].get("url").and_then(Value::as_str),
+            Some("http://new/mcp")
+        );
         assert!(!second.contains("http://old/mcp"));
     }
 
     #[test]
     fn preserves_user_other_servers() {
-        let existing = "mcp_servers = [{ name = \"mine\", transport = \"stdio\", command = \"x\" }]\n";
-        let out = upsert_vibe_config(Some(existing), "portuni", "http://new/mcp", "PORTUNI_MCP_TOKEN").unwrap();
+        let existing =
+            "mcp_servers = [{ name = \"mine\", transport = \"stdio\", command = \"x\" }]\n";
+        let out = upsert_vibe_config(
+            Some(existing),
+            "portuni",
+            "http://new/mcp",
+            "PORTUNI_MCP_TOKEN",
+        )
+        .unwrap();
         let doc: DocumentMut = out.parse().unwrap();
         let arr = doc["mcp_servers"].as_array().unwrap();
         assert_eq!(arr.len(), 2, "user server kept, portuni added");
@@ -508,7 +599,13 @@ mod vibe_tests {
     #[test]
     fn two_named_entries_coexist_and_remove_targets_one() {
         let a = upsert_vibe_config(None, "portuni", "http://x/mcp", "PORTUNI_MCP_TOKEN").unwrap();
-        let b = upsert_vibe_config(Some(&a), "portuni-honzapav", "http://y/mcp", "PORTUNI_MCP_TOKEN_HONZAPAV").unwrap();
+        let b = upsert_vibe_config(
+            Some(&a),
+            "portuni-honzapav",
+            "http://y/mcp",
+            "PORTUNI_MCP_TOKEN_HONZAPAV",
+        )
+        .unwrap();
         let doc: DocumentMut = b.parse().unwrap();
         let arr = doc["mcp_servers"].as_array().unwrap();
         assert_eq!(arr.len(), 2);

@@ -97,7 +97,9 @@ describe("i18n catalog", () => {
           const expected = own.replace(/\{\{\s*([^,}\s]+)[^}]*\}\}/g, (_, name: string) =>
             String(values[name]),
           );
-          const rendered = (t as unknown as (key: string, options: object) => string)(base, {
+          // The key is read from the catalog file at runtime, so it is a plain
+          // string rather than one of TFunction's statically typed keys.
+          const rendered = (t as (key: string, options: object) => string)(base, {
             ...values,
             interpolation: { escapeValue: false },
           });

@@ -60,15 +60,15 @@ export async function supersedeEventInternal(
         args: [
           newId,
           nodeId,
-          oldRow.type as string,
+          oldRow.type,
           args.newContent,
           newMeta,
           "active",
           JSON.stringify([args.eventId]),
-          (oldRow.task_ref as string | null) ?? null,
+          oldRow.task_ref ?? null,
           userId,
           // Preserve the original event date; logged_at records the rewrite.
-          (oldRow.created_at as string | null) ?? now,
+          oldRow.created_at ?? now,
           now,
         ],
       },

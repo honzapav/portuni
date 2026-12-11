@@ -1403,15 +1403,17 @@ function CopyPathButton({ value, title }: { value: string; title: string }) {
       variant="ghost"
       size="icon-xs"
       title={title}
-      onClick={async (e) => {
+      onClick={(e) => {
         e.stopPropagation();
-        try {
-          await copyText(value);
-          setCopied(true);
-          setTimeout(() => setCopied(false), 1200);
-        } catch {
-          /* clipboard write rejected; skip copied state */
-        }
+        void (async () => {
+          try {
+            await copyText(value);
+            setCopied(true);
+            setTimeout(() => setCopied(false), 1200);
+          } catch {
+            /* clipboard write rejected; skip copied state */
+          }
+        })();
       }}
       className="text-muted-foreground"
     >
@@ -1430,20 +1432,22 @@ function CopyDriveLinkButton({ nodeId, fileId }: { nodeId: string; fileId: strin
       variant="ghost"
       size="icon-xs"
       title={state === "none" ? t(($) => $.row.drive_link_none) : t(($) => $.row.copy_drive_link)}
-      onClick={async (e) => {
+      onClick={(e) => {
         e.stopPropagation();
-        try {
-          const r = await fetchNodeFileUrl(nodeId, fileId);
-          if (r.url) {
-            await copyText(r.url);
-            setState("copied");
-          } else {
+        void (async () => {
+          try {
+            const r = await fetchNodeFileUrl(nodeId, fileId);
+            if (r.url) {
+              await copyText(r.url);
+              setState("copied");
+            } else {
+              setState("none");
+            }
+          } catch {
             setState("none");
           }
-        } catch {
-          setState("none");
-        }
-        setTimeout(() => setState("idle"), 1500);
+          setTimeout(() => setState("idle"), 1500);
+        })();
       }}
       className="text-muted-foreground"
     >

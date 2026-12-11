@@ -23,6 +23,7 @@ import {
 import { registerMirror } from "../apps/server/domain/sync/mirror-registry.js";
 import { resetLocalDbForTests } from "../apps/server/domain/sync/local-db.js";
 import { useRemoteCapableEnv } from "./helpers/remote-capable-env.js";
+import { unusedDbClient } from "./helpers/db.js";
 
 useRemoteCapableEnv();
 
@@ -103,7 +104,7 @@ describe("readNodeFileFromMirror", () => {
 describe("readNodeFileRaw", () => {
   // The node has a local mirror, so the db parameter is never touched --
   // rawFromMirror short-circuits before rawFromRemote would need it.
-  const NO_DB = null as unknown as Parameters<typeof readNodeFileRaw>[0];
+  const NO_DB = unusedDbClient();
 
   it("returns raw bytes from the mirror, uncapped by MAX_READ_BYTES", async () => {
     const big = Buffer.alloc(MAX_READ_BYTES + 1024, "y");

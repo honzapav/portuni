@@ -85,7 +85,7 @@ describe("foundation smoke", () => {
 
     const stat = await adapter.stat(path);
     assert.ok(stat);
-    assert.equal(stat!.size, 2);
+    assert.equal(stat.size, 2);
 
     const mirrorRoot = join(workspace, "mirror");
     await upsertLocalMirror({ user_id: "U1", node_id: "Nproj", local_path: mirrorRoot });
@@ -100,8 +100,8 @@ describe("foundation smoke", () => {
     });
     const state = await getFileState("F1");
     assert.ok(state);
-    assert.equal(state!.last_synced_hash, hash);
-    assert.equal(state!.cached_size, 2);
+    assert.equal(state.last_synced_hash, hash);
+    assert.equal(state.cached_size, 2);
 
     const nodeRoot = buildNodeRoot({ orgSyncKey: "workflow", nodeType: "project", nodeSyncKey: "stan-gws" });
     assert.equal(nodeRoot, "workflow/projects/stan-gws");

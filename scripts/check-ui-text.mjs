@@ -25,7 +25,11 @@ const ALLOWED = [
 const SKIP_DIRS = new Set(["node_modules", "dist", "target", "gen"]);
 const CZECH = /[áčďéěíňóřšťúůýžÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ]/;
 
-/** Rust source with every comment removed; strings and chars kept. */
+/**
+ * Rust source with every comment removed; strings and chars kept.
+ * @param {string} src
+ * @returns {string}
+ */
 export function stripRustComments(src) {
   let out = "";
   let i = 0;
@@ -86,7 +90,12 @@ export function stripRustComments(src) {
   return out;
 }
 
-/** TypeScript/JavaScript source with types and comments removed. */
+/**
+ * TypeScript/JavaScript source with types and comments removed.
+ * @param {string} src
+ * @param {string} file
+ * @returns {string}
+ */
 function stripTsComments(src, file) {
   const loader = file.endsWith(".tsx")
     ? "tsx"
@@ -112,14 +121,19 @@ const CZECH_WORD =
  * Offending lines of one file, `{ line, text }` in source line numbers. The
  * decision is made on the stripped code; the line is only looked up for the
  * report (the first source line holding the word outside a line comment).
+ * @param {string} src
+ * @param {string} file
+ * @returns {{ line: number; text: string }[]}
  */
 export function findCzech(src, file) {
+  /** @type {string} */
   let code;
   if (file.endsWith(".rs")) code = stripRustComments(src);
   else if (/\.(ts|tsx|mts|js|mjs|jsx)$/.test(file)) code = stripTsComments(src, file);
   else code = src;
   const words = new Set(code.match(CZECH_WORD) ?? []);
   const srcLines = src.split("\n");
+  /** @type {Map<number, string>} */
   const lines = new Map();
   for (const word of words) {
     let idx = srcLines.findIndex((l) => l.replace(/(^|\s)\/\/.*$/, "").includes(word));
@@ -129,6 +143,10 @@ export function findCzech(src, file) {
   return [...lines].sort((a, b) => a[0] - b[0]).map(([line, text]) => ({ line, text }));
 }
 
+/**
+ * @param {string} dir
+ * @returns {Generator<string>}
+ */
 function* walk(dir) {
   for (const name of readdirSync(dir)) {
     const path = join(dir, name);

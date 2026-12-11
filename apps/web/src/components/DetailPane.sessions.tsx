@@ -439,7 +439,7 @@ function SessionRow({
             </span>
             <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
               {showChat && (
-                <RowIcon onClick={() => onOpenChat!(session.id)} title={t(($) => $.sessions.row.open_chat)}>
+                <RowIcon onClick={() => onOpenChat(session.id)} title={t(($) => $.sessions.row.open_chat)}>
                   <MessageSquare />
                 </RowIcon>
               )}
@@ -453,7 +453,7 @@ function SessionRow({
               </RowIcon>
               {showContinue && (
                 <RowIcon
-                  onClick={onContinue!}
+                  onClick={onContinue}
                   disabled={continueDisabled}
                   title={continuing ? t(($) => $.sessions.row.continuing) : t(($) => $.sessions.row.continue)}
                   className="text-[var(--color-accent)]"

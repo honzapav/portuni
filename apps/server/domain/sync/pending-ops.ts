@@ -212,7 +212,7 @@ async function runMove(
       now,
     ],
   });
-  publishNodeChange(row.node_id as string, "files");
+  publishNodeChange(row.node_id, "files");
   publishNodeChange(p.to_node_id, "files");
 }
 
@@ -299,7 +299,7 @@ async function runDelete(
       new Date().toISOString(),
     ],
   });
-  publishNodeChange(row.node_id as string, "files");
+  publishNodeChange(row.node_id, "files");
 }
 
 export interface RetryResult {

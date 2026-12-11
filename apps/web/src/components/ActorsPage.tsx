@@ -251,7 +251,7 @@ export default function ActorsPage(_props: Props) {
                       </IconButton>
                       <IconButton
                         title={t(($) => $.actors.page.delete)}
-                        onClick={() => handleDelete(a)}
+                        onClick={() => void handleDelete(a)}
                         danger
                       >
                         <Trash2 />
@@ -521,7 +521,7 @@ function ActorModal({
           </DialogTitle>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+        <form onSubmit={(e) => void handleSubmit(e)} className="flex flex-col gap-4">
           <div className="space-y-4">
             <Field label={t(($) => $.actors.modal.type_label)} required>
               <div className="flex gap-2">

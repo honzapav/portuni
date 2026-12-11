@@ -22,8 +22,8 @@ mod workspace;
 
 use log::{error, info, warn};
 use rand::distr::Alphanumeric;
-use rand::RngExt;
 use rand::rand_core::UnwrapErr;
+use rand::RngExt;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_clipboard_manager::ClipboardExt;
@@ -84,7 +84,10 @@ fn should_persist_open_windows(quitting: bool) -> bool {
 // requested action once the queue is empty" are unit-testable.
 #[derive(Debug, PartialEq)]
 enum QuitAdvance {
-    CloseWindow { label: String, next_state: Option<QuitState> },
+    CloseWindow {
+        label: String,
+        next_state: Option<QuitState>,
+    },
     Finished(QuitAction),
     Idle,
 }
@@ -92,7 +95,10 @@ enum QuitAdvance {
 fn quit_advance(current: Option<QuitState>) -> QuitAdvance {
     match current {
         None => QuitAdvance::Idle,
-        Some(QuitState { mut remaining, action }) => {
+        Some(QuitState {
+            mut remaining,
+            action,
+        }) => {
             if remaining.is_empty() {
                 QuitAdvance::Finished(action)
             } else {
@@ -118,7 +124,9 @@ fn quit_abort(_current: &Option<QuitState>) -> Option<QuitState> {
 fn begin_quit(app: &AppHandle, action: QuitAction) {
     let state = app.state::<QuitQueue>();
     {
-        let Ok(mut guard) = state.0.lock() else { return };
+        let Ok(mut guard) = state.0.lock() else {
+            return;
+        };
         if guard.is_some() {
             // Already mid-sequence (e.g. a second Cmd+Q, or the OS and our
             // own menu item both requesting exit) -- let it run its course.
@@ -137,7 +145,9 @@ fn begin_quit(app: &AppHandle, action: QuitAction) {
 // while still quitting -- a no-op (QuitAdvance::Idle) otherwise.
 fn advance_quit(app: &AppHandle) {
     let state = app.state::<QuitQueue>();
-    let Ok(mut guard) = state.0.lock() else { return };
+    let Ok(mut guard) = state.0.lock() else {
+        return;
+    };
     let current = guard.take();
     match quit_advance(current) {
         QuitAdvance::Idle => {}
@@ -384,9 +394,7 @@ fn ws_of_from_dir(label: &str, data_dir: &Path) -> Result<String, CmdError> {
             label: label.to_string(),
         })?;
     match load_config(data_dir)? {
-        workspace::LoadedConfig::V2(file) if file.workspaces.contains_key(id) => {
-            Ok(id.to_string())
-        }
+        workspace::LoadedConfig::V2(file) if file.workspaces.contains_key(id) => Ok(id.to_string()),
         workspace::LoadedConfig::V2(_) => Err(CmdError::WorkspaceUnknown { id: id.to_string() }),
         workspace::LoadedConfig::V1(_) => Err(CmdError::ConfigNotMigrated),
         workspace::LoadedConfig::Missing => Err(CmdError::ConfigMissing),
@@ -428,13 +436,14 @@ pub(crate) fn workspace_config_for(
 ) -> Result<workspace::WorkspaceConfig, CmdError> {
     let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
     match load_config(&data_dir)? {
-        workspace::LoadedConfig::V2(file) => file
-            .workspaces
-            .get(ws_id)
-            .cloned()
-            .ok_or_else(|| CmdError::WorkspaceUnknown {
-                id: ws_id.to_string(),
-            }),
+        workspace::LoadedConfig::V2(file) => {
+            file.workspaces
+                .get(ws_id)
+                .cloned()
+                .ok_or_else(|| CmdError::WorkspaceUnknown {
+                    id: ws_id.to_string(),
+                })
+        }
         workspace::LoadedConfig::V1(_) => Err(CmdError::ConfigNotMigrated),
         workspace::LoadedConfig::Missing => Err(CmdError::ConfigMissing),
     }
@@ -476,12 +485,8 @@ fn with_config_mut_at(
     let _guard = lock.lock().map_err(|e| e.to_string())?;
     let mut file = match load_config(data_dir)? {
         workspace::LoadedConfig::V2(f) => f,
-        workspace::LoadedConfig::V1(_) => {
-            return Err(CmdError::ConfigNotMigrated)
-        }
-        workspace::LoadedConfig::Missing => {
-            return Err(CmdError::ConfigMissing)
-        }
+        workspace::LoadedConfig::V1(_) => return Err(CmdError::ConfigNotMigrated),
+        workspace::LoadedConfig::Missing => return Err(CmdError::ConfigMissing),
     };
     mutate(&mut file)?;
     Ok(workspace::save(data_dir, &file)?)
@@ -678,7 +683,9 @@ fn reassign_active_workspace(
     focus_history
         .iter()
         .rev()
-        .find(|id| id.as_str() != removed_id && workspaces.get(id.as_str()).is_some_and(|c| c.enabled))
+        .find(|id| {
+            id.as_str() != removed_id && workspaces.get(id.as_str()).is_some_and(|c| c.enabled)
+        })
         .cloned()
         .or_else(|| {
             workspaces
@@ -817,7 +824,10 @@ fn replay_backend_status(app: &AppHandle, ws_id: &str) {
 // changes. Compiled everywhere so the container build checks it; only
 // macOS installs it.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn build_app_menu(handle: &AppHandle, locale: UiLocale) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+fn build_app_menu(
+    handle: &AppHandle,
+    locale: UiLocale,
+) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
     use tauri::menu::{Menu, MenuItem, MenuItemKind};
     let menu = Menu::default(handle)?;
     if let Some(MenuItemKind::Submenu(app_menu)) = menu.items()?.into_iter().next() {
@@ -864,8 +874,7 @@ fn set_ui_locale(window: tauri::Window, locale: String) -> Result<(), CmdError> 
         info!("ui locale: {}", locale.tag());
         #[cfg(target_os = "macos")]
         {
-            let menu =
-                build_app_menu(app, locale).map_err(|e| CmdError::Failed(e.to_string()))?;
+            let menu = build_app_menu(app, locale).map_err(|e| CmdError::Failed(e.to_string()))?;
             app.set_menu(menu)
                 .map_err(|e| CmdError::Failed(e.to_string()))?;
         }
@@ -1163,9 +1172,15 @@ fn ensure_mcp_token_ws(ws_id: &str) -> Result<String, String> {
 // plaintext sitting around defeats the point of this whole refactor.
 fn migrate_turso_token_to_keychain(data_dir: &Path) {
     let path = config_path(data_dir);
-    let Ok(raw) = std::fs::read_to_string(&path) else { return };
-    let Ok(mut value) = serde_json::from_str::<serde_json::Value>(&raw) else { return };
-    let Some(obj) = value.as_object_mut() else { return };
+    let Ok(raw) = std::fs::read_to_string(&path) else {
+        return;
+    };
+    let Ok(mut value) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return;
+    };
+    let Some(obj) = value.as_object_mut() else {
+        return;
+    };
     if !obj.contains_key("turso_auth_token") {
         return;
     }
@@ -1221,7 +1236,10 @@ fn migrate_turso_token_to_keychain(data_dir: &Path) {
 #[tauri::command]
 fn workspace_migration_status(app: AppHandle) -> Result<bool, CmdError> {
     let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
-    Ok(matches!(load_config(&data_dir)?, workspace::LoadedConfig::V1(_)))
+    Ok(matches!(
+        load_config(&data_dir)?,
+        workspace::LoadedConfig::V1(_)
+    ))
 }
 
 // One-shot v1 -> v2 migration. Order matters for idempotence: DB files and
@@ -1776,10 +1794,7 @@ fn is_html_ext(path: &std::path::Path) -> bool {
 /// root and a `.showtime` bundle. Same checks `open_path_external` runs for
 /// its own allowlist, split out so the URL composition below is testable
 /// without an AppHandle.
-fn showtime_deck_path(
-    root: &std::path::Path,
-    path: &str,
-) -> Result<std::path::PathBuf, CmdError> {
+fn showtime_deck_path(root: &std::path::Path, path: &str) -> Result<std::path::PathBuf, CmdError> {
     let candidate = std::path::PathBuf::from(path);
     if !path_within_root(root, &candidate) {
         return Err(CmdError::PathOutOfScope);
@@ -1929,9 +1944,7 @@ async fn new_in_showtime(window: tauri::Window, node_id: String) -> Result<(), C
     };
 
     let (base, minted) = mint_showtime_handoff(&app, &ws_id, &node_id).await?;
-    let mirror = minted
-        .mirror
-        .ok_or(CmdError::NoMirror)?;
+    let mirror = minted.mirror.ok_or(CmdError::NoMirror)?;
     let dir = showtime_new_dir(&root, &mirror)?;
     let url = showtime_new_url(&dir, &base, &minted.code);
     info!("new_in_showtime: {} (node {node_id})", dir.display());
@@ -2025,7 +2038,10 @@ fn resolve_preview_request(
     };
     let base = std::path::PathBuf::from(decode(base_enc));
     if !base.is_absolute() {
-        return Err(format!("document folder is not absolute: {}", base.display()));
+        return Err(format!(
+            "document folder is not absolute: {}",
+            base.display()
+        ));
     }
     let base = lexical_normalize(&base);
     if !base.starts_with(root) {
@@ -2034,7 +2050,10 @@ fn resolve_preview_request(
     let rest = decode(rest_enc);
     let candidate = lexical_normalize(&base.join(rest));
     if candidate == base || !candidate.starts_with(&base) {
-        return Err(format!("path leaves the document folder: {}", candidate.display()));
+        return Err(format!(
+            "path leaves the document folder: {}",
+            candidate.display()
+        ));
     }
     if is_previewable_ext(&candidate) {
         return Ok(PreviewTarget::Document(candidate));
@@ -2044,7 +2063,10 @@ fn resolve_preview_request(
             path: candidate,
             mime,
         }),
-        None => Err(format!("not a previewable file type: {}", candidate.display())),
+        None => Err(format!(
+            "not a previewable file type: {}",
+            candidate.display()
+        )),
     }
 }
 
@@ -2081,14 +2103,18 @@ fn showtime_installed(app: tauri::AppHandle) -> bool {
 #[cfg(test)]
 mod showtime_preview_tests {
     use super::{
-        is_html_ext, is_previewable_ext, CmdError, is_showtime_ext, showtime_deck_path, showtime_new_dir,
-        showtime_new_url, showtime_open_url, showtime_preview_bytes, SHOWTIME_PREVIEW_ENTRY,
+        is_html_ext, is_previewable_ext, is_showtime_ext, showtime_deck_path, showtime_new_dir,
+        showtime_new_url, showtime_open_url, showtime_preview_bytes, CmdError,
+        SHOWTIME_PREVIEW_ENTRY,
     };
     use std::io::Write;
     use std::path::Path;
 
     fn bundle_with(entries: &[(&str, &[u8])]) -> tempfile::NamedTempFile {
-        let mut tmp = tempfile::Builder::new().suffix(".showtime").tempfile().unwrap();
+        let mut tmp = tempfile::Builder::new()
+            .suffix(".showtime")
+            .tempfile()
+            .unwrap();
         {
             let mut zip = zip::ZipWriter::new(&mut tmp);
             let opts = zip::write::SimpleFileOptions::default()
@@ -2213,7 +2239,10 @@ mod showtime_preview_tests {
 
     #[test]
     fn names_a_file_that_is_not_a_zip() {
-        let mut tmp = tempfile::Builder::new().suffix(".showtime").tempfile().unwrap();
+        let mut tmp = tempfile::Builder::new()
+            .suffix(".showtime")
+            .tempfile()
+            .unwrap();
         tmp.write_all(b"not a zip").unwrap();
         let err = showtime_preview_bytes(tmp.path()).unwrap_err();
         assert!(err.contains("not a .showtime bundle"), "{err}");
@@ -2292,10 +2321,7 @@ pub(crate) fn sidecar_port_and_token(
     let port = {
         let state = app.state::<BackendPorts>();
         let guard = state.0.lock().map_err(|e| e.to_string())?;
-        guard
-            .get(ws_id)
-            .copied()
-            .ok_or(CmdError::BackendNotReady)?
+        guard.get(ws_id).copied().ok_or(CmdError::BackendNotReady)?
     };
     if port == 0 {
         return Err(CmdError::SyncAgentDown);
@@ -2343,7 +2369,9 @@ fn request_id_from_headers(headers: Option<&HashMap<String, String>>) -> Option<
 pub(crate) fn is_valid_request_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 64
-        && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
 // A path for a log line: no query string, which can carry search text.
@@ -2425,9 +2453,8 @@ async fn api_request(
         // Convert body: api_request takes Option<String>, do_central_request
         // takes Option<&serde_json::Value>. Parse if present, fall through as
         // raw string if not valid JSON (shouldn't happen but be defensive).
-        let body_value: Option<serde_json::Value> = body.as_deref().and_then(|b| {
-            serde_json::from_str(b).ok()
-        });
+        let body_value: Option<serde_json::Value> =
+            body.as_deref().and_then(|b| serde_json::from_str(b).ok());
 
         // Silent refresh + retry once on a 401, same request id. Same
         // window, so the same workspace the request above was actually for
@@ -2557,7 +2584,6 @@ async fn api_request(
     Ok(ApiResponse { status, body })
 }
 
-
 // Kill one workspace's sidecar child if we still hold a handle to it, and
 // drop its port entry. Used by the lifecycle commands (disable/delete/
 // restart) and, via kill_all_sidecars, the app exit paths.
@@ -2598,12 +2624,7 @@ fn kill_all_sidecars(app: &AppHandle) {
 fn reap_orphan_sidecar(port: u16) {
     use std::process::Command;
     let lsof = Command::new("lsof")
-        .args([
-            "-nP",
-            "-sTCP:LISTEN",
-            "-t",
-            &format!("-iTCP:{port}"),
-        ])
+        .args(["-nP", "-sTCP:LISTEN", "-t", &format!("-iTCP:{port}")])
         .output();
     let Ok(lsof) = lsof else {
         return;
@@ -2883,12 +2904,18 @@ fn spawn_sidecar_ws_with_token(
         ("PORTUNI_DATA_DIR".to_string(), data_dir_str),
         ("PORTUNI_PORT".to_string(), port.to_string()),
         ("PORTUNI_AUTH_TOKEN".to_string(), auth_token),
-        ("PORTUNI_WEBVIEW_PROXY_SECRET".to_string(), webview_proxy_secret),
+        (
+            "PORTUNI_WEBVIEW_PROXY_SECRET".to_string(),
+            webview_proxy_secret,
+        ),
         ("PORTUNI_WORKSPACE_ROOT".to_string(), workspace_root),
         ("PORTUNI_WORKSPACE_ID".to_string(), ws_id.to_string()),
         ("PORTUNI_ALLOWED_ORIGINS".to_string(), allowed_origins),
         ("PORTUNI_LOG_REQUESTS".to_string(), "1".to_string()),
-        ("HOME".to_string(), std::env::var("HOME").unwrap_or_default()),
+        (
+            "HOME".to_string(),
+            std::env::var("HOME").unwrap_or_default(),
+        ),
         ("PATH".to_string(), shell_path::login_shell_path()),
         // Per-workspace scratch dir (see sidecar_tmp above). env_clear()
         // drops the inherited TMPDIR, and Bun then falls back to the shared
@@ -2899,7 +2926,10 @@ fn spawn_sidecar_ws_with_token(
         // LOGNAME from launchd, so no login-shell probe is needed here
         // (unlike PATH). Without these the sidecar's login detection, and
         // any child `claude` process it spawns, both read as logged out.
-        ("USER".to_string(), std::env::var("USER").unwrap_or_default()),
+        (
+            "USER".to_string(),
+            std::env::var("USER").unwrap_or_default(),
+        ),
         (
             "LOGNAME".to_string(),
             std::env::var("LOGNAME").unwrap_or_default(),
@@ -2997,12 +3027,7 @@ fn spawn_sidecar_ws_with_token(
                 }
                 CommandEvent::Terminated(payload) => {
                     error!("sidecar[{ws}] terminated: code={:?}", payload.code);
-                    handle
-                        .state::<BackendPorts>()
-                        .0
-                        .lock()
-                        .unwrap()
-                        .remove(&ws);
+                    handle.state::<BackendPorts>().0.lock().unwrap().remove(&ws);
                     // Per-window (#227), with a replay for a window created
                     // after this fires -- see PendingBackendErrors.
                     report_backend_error_to(
@@ -3168,9 +3193,7 @@ fn list_workspaces(app: AppHandle) -> Result<Vec<WorkspaceInfo>, CmdError> {
 fn open_workspace_window(app: AppHandle, id: String) -> Result<(), CmdError> {
     let label = format!("ws:{id}");
     if let Some(w) = app.get_webview_window(&label) {
-        return w
-            .set_focus()
-            .map_err(|e| CmdError::Failed(e.to_string()));
+        return w.set_focus().map_err(|e| CmdError::Failed(e.to_string()));
     }
     let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
     match load_config(&data_dir)? {
@@ -3215,7 +3238,10 @@ fn create_workspace(app: AppHandle, args: CreateWorkspaceArgs) -> Result<(), Cmd
             workspace_root: Some(args.workspace_root.clone()),
             mcp_port: Some(port),
             server_url: args.server_url.clone().filter(|s| !s.trim().is_empty()),
-            google_client_id: args.google_client_id.clone().filter(|s| !s.trim().is_empty()),
+            google_client_id: args
+                .google_client_id
+                .clone()
+                .filter(|s| !s.trim().is_empty()),
             google_client_secret: args
                 .google_client_secret
                 .clone()
@@ -3333,8 +3359,7 @@ fn delete_workspace(app: AppHandle, id: String) -> Result<(), CmdError> {
     // cleanup of now-orphaned state, logged but never propagated, so a Keychain
     // or config-file hiccup cannot leave the workspace half-listed with its
     // credentials already deleted.
-    remove_global_mcp_entries_by_name(&mcp_name)
-        .unwrap_or_else(|e| warn!("uninstall {id}: {e}"));
+    remove_global_mcp_entries_by_name(&mcp_name).unwrap_or_else(|e| warn!("uninstall {id}: {e}"));
     for base in [
         "turso_auth_token",
         "mcp_auth_token",
@@ -3482,7 +3507,10 @@ pub fn run() {
                         // Own permissive CSP: this origin is sandboxed (no
                         // allow-same-origin) and isolated from the app, so the
                         // app CSP is intentionally NOT applied here.
-                        .header("Content-Security-Policy", "default-src * data: blob: 'unsafe-inline' 'unsafe-eval'");
+                        .header(
+                            "Content-Security-Policy",
+                            "default-src * data: blob: 'unsafe-inline' 'unsafe-eval'",
+                        );
                     // The sandboxed frame has an opaque origin, and browsers
                     // fetch @font-face sources in CORS mode: without this
                     // header the font is dropped and the fallback shows.
@@ -3646,7 +3674,10 @@ pub fn run() {
             // exit proceed.
             if let tauri::RunEvent::ExitRequested { code, api, .. } = &event {
                 let has_window = !app.webview_windows().is_empty();
-                info!("exit requested (code={code:?}, quitting={}, window={has_window})", is_quitting(app));
+                info!(
+                    "exit requested (code={code:?}, quitting={}, window={has_window})",
+                    is_quitting(app)
+                );
                 if has_window {
                     api.prevent_exit();
                     begin_quit(app, QuitAction::Exit);
@@ -3672,10 +3703,8 @@ mod ws_of_tests {
     use std::path::PathBuf;
 
     fn temp_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "portuni-ws-of-test-{name}-{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("portuni-ws-of-test-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -3709,7 +3738,10 @@ mod ws_of_tests {
     fn garbage_label_is_an_error() {
         let dir = temp_dir("garbage");
         assert!(ws_of_from_dir("not-a-real-label", &dir).is_err());
-        assert!(ws_of_from_dir("ws:", &dir).is_err(), "empty id after the prefix");
+        assert!(
+            ws_of_from_dir("ws:", &dir).is_err(),
+            "empty id after the prefix"
+        );
         assert!(ws_of_from_dir("", &dir).is_err());
     }
 }
@@ -3755,10 +3787,8 @@ mod config_lock_tests {
                 std::thread::spawn(move || {
                     barrier.wait();
                     with_config_mut_at(&lock, &dir, |file| {
-                        file.workspaces.insert(
-                            id.to_string(),
-                            crate::workspace::WorkspaceConfig::default(),
-                        );
+                        file.workspaces
+                            .insert(id.to_string(), crate::workspace::WorkspaceConfig::default());
                         Ok(())
                     })
                     .unwrap();
@@ -3774,8 +3804,14 @@ mod config_lock_tests {
             _ => panic!("expected V2"),
         };
         assert!(file.workspaces.contains_key("seed"));
-        assert!(file.workspaces.contains_key("alpha"), "alpha's write was lost");
-        assert!(file.workspaces.contains_key("beta"), "beta's write was lost");
+        assert!(
+            file.workspaces.contains_key("alpha"),
+            "alpha's write was lost"
+        );
+        assert!(
+            file.workspaces.contains_key("beta"),
+            "beta's write was lost"
+        );
     }
 }
 
@@ -3820,7 +3856,11 @@ mod multi_window_phase2_tests {
     #[test]
     fn filters_out_disabled_or_unknown_open_window_ids() {
         // "beta" is disabled, "ghost" no longer exists -- neither gets a window.
-        let f = file("acme", &["acme", "beta", "ghost"], &[("acme", true), ("beta", false)]);
+        let f = file(
+            "acme",
+            &["acme", "beta", "ghost"],
+            &[("acme", true), ("beta", false)],
+        );
         assert_eq!(startup_window_labels(&f), vec!["ws:acme".to_string()]);
     }
 
@@ -3832,7 +3872,11 @@ mod multi_window_phase2_tests {
 
     #[test]
     fn fully_invalid_open_windows_falls_back_to_active_workspace() {
-        let f = file("acme", &["ghost", "beta"], &[("acme", true), ("beta", false)]);
+        let f = file(
+            "acme",
+            &["ghost", "beta"],
+            &[("acme", true), ("beta", false)],
+        );
         assert_eq!(startup_window_labels(&f), vec!["ws:acme".to_string()]);
     }
 
@@ -3863,7 +3907,10 @@ mod multi_window_phase2_tests {
                 .collect();
         let history = vec!["gamma".to_string(), "beta".to_string(), "acme".to_string()];
         // "acme" is being removed; "beta" is the next-most-recently focused.
-        assert_eq!(reassign_active_workspace("acme", &history, &workspaces), "beta");
+        assert_eq!(
+            reassign_active_workspace("acme", &history, &workspaces),
+            "beta"
+        );
     }
 
     #[test]
@@ -3874,7 +3921,10 @@ mod multi_window_phase2_tests {
                 .map(|(id, e)| (id.to_string(), ws(e)))
                 .collect();
         let history = vec!["gamma".to_string(), "beta".to_string(), "acme".to_string()];
-        assert_eq!(reassign_active_workspace("acme", &history, &workspaces), "gamma");
+        assert_eq!(
+            reassign_active_workspace("acme", &history, &workspaces),
+            "gamma"
+        );
     }
 
     #[test]
@@ -3924,8 +3974,7 @@ mod multi_window_phase2_tests {
 #[cfg(test)]
 mod backend_status_replay_tests {
     use super::{
-        backend_status_replay, record_pending_backend_error, retire_pending_backend_error,
-        CmdError,
+        backend_status_replay, record_pending_backend_error, retire_pending_backend_error, CmdError,
     };
     use std::collections::HashMap;
 
@@ -3967,7 +4016,10 @@ mod backend_status_replay_tests {
 
     #[test]
     fn a_known_port_replays_ready() {
-        assert_eq!(backend_status_replay(Some(47011), None), (Some(47011), None));
+        assert_eq!(
+            backend_status_replay(Some(47011), None),
+            (Some(47011), None)
+        );
     }
 
     #[test]
@@ -4089,10 +4141,14 @@ mod quit_sequence_tests {
         // started.
         let dir = temp_dir("completed");
         let mut file = crate::workspace::migrate_v1_value(&serde_json::json!({}), "a");
-        file.workspaces
-            .insert("b".to_string(), crate::workspace::WorkspaceConfig::default());
-        file.workspaces
-            .insert("c".to_string(), crate::workspace::WorkspaceConfig::default());
+        file.workspaces.insert(
+            "b".to_string(),
+            crate::workspace::WorkspaceConfig::default(),
+        );
+        file.workspaces.insert(
+            "c".to_string(),
+            crate::workspace::WorkspaceConfig::default(),
+        );
         file.open_windows = vec!["a".to_string(), "b".to_string(), "c".to_string()];
         crate::workspace::save(&dir, &file).unwrap();
 
@@ -4123,8 +4179,10 @@ mod quit_sequence_tests {
         // window close, not a quit -- so the write DOES land.
         let dir = temp_dir("plain-close");
         let mut file = crate::workspace::migrate_v1_value(&serde_json::json!({}), "a");
-        file.workspaces
-            .insert("b".to_string(), crate::workspace::WorkspaceConfig::default());
+        file.workspaces.insert(
+            "b".to_string(),
+            crate::workspace::WorkspaceConfig::default(),
+        );
         file.open_windows = vec!["a".to_string(), "b".to_string()];
         crate::workspace::save(&dir, &file).unwrap();
 
@@ -4263,8 +4321,12 @@ mod device_local_path_tests {
     fn node_files_rename_is_device_local() {
         // POST /nodes/:id/files/:fileId/rename: central keeps the record +
         // remote step, but the device has to rename its own mirror copy.
-        assert!(is_device_local_path("/nodes/abc123/files/somefileid/rename"));
-        assert!(is_device_local_path("/nodes/abc123/files/somefileid/rename?x=1"));
+        assert!(is_device_local_path(
+            "/nodes/abc123/files/somefileid/rename"
+        ));
+        assert!(is_device_local_path(
+            "/nodes/abc123/files/somefileid/rename?x=1"
+        ));
     }
 
     #[test]
@@ -4274,7 +4336,9 @@ mod device_local_path_tests {
         // mirror copy -- without this it went straight to central and the
         // local file was left stranded at the old path.
         assert!(is_device_local_path("/nodes/abc123/files/somefileid/move"));
-        assert!(is_device_local_path("/nodes/abc123/files/somefileid/move?x=1"));
+        assert!(is_device_local_path(
+            "/nodes/abc123/files/somefileid/move?x=1"
+        ));
     }
 
     #[test]
@@ -4289,8 +4353,12 @@ mod device_local_path_tests {
         // POST /nodes/:id/files/:fileId/resolve (#264): the agent-router
         // already resolves conflicts against the device's own mirror
         // correctly; this route just never reached it before.
-        assert!(is_device_local_path("/nodes/abc123/files/somefileid/resolve"));
-        assert!(is_device_local_path("/nodes/abc123/files/somefileid/resolve?x=1"));
+        assert!(is_device_local_path(
+            "/nodes/abc123/files/somefileid/resolve"
+        ));
+        assert!(is_device_local_path(
+            "/nodes/abc123/files/somefileid/resolve?x=1"
+        ));
     }
 
     #[test]
@@ -4344,7 +4412,9 @@ mod device_local_path_tests {
         assert!(is_device_local_path("/runners"));
         assert!(is_device_local_path("/runners/instances"));
         assert!(is_device_local_path("/runners/instances/01ABCDEF"));
-        assert!(is_device_local_path("/runners/instances/01ABCDEF/org-default"));
+        assert!(is_device_local_path(
+            "/runners/instances/01ABCDEF/org-default"
+        ));
         assert!(is_device_local_path("/runners/org-defaults/01ORG"));
         assert!(!is_device_local_path("/runnersx"));
     }
@@ -4389,7 +4459,9 @@ mod device_local_path_tests {
         assert!(!is_device_local_path("/graph?filter=all"));
         // file-url stays central even though it shares the /file prefix.
         assert!(!is_device_local_path("/nodes/abc/file-url?file_id=xyz"));
-        assert!(is_device_local_path("/nodes/abc/files/fileid?confirmed=true"));
+        assert!(is_device_local_path(
+            "/nodes/abc/files/fileid?confirmed=true"
+        ));
     }
 
     // Sessions/tasks (runner batch, #323).
@@ -4465,7 +4537,10 @@ mod protocol_scope_tests {
 
     #[test]
     fn rejects_unrelated_root() {
-        assert!(!path_within_root(Path::new("/ws"), Path::new("/etc/passwd")));
+        assert!(!path_within_root(
+            Path::new("/ws"),
+            Path::new("/etc/passwd")
+        ));
     }
 }
 
@@ -4504,11 +4579,15 @@ mod preview_request_tests {
     fn serves_the_document() {
         assert_eq!(
             resolve(&url(DIR, "diagram.html")),
-            Ok(PreviewTarget::Document(PathBuf::from(DIR).join("diagram.html")))
+            Ok(PreviewTarget::Document(
+                PathBuf::from(DIR).join("diagram.html")
+            ))
         );
         assert_eq!(
             resolve(&url(DIR, "deck.showtime")),
-            Ok(PreviewTarget::Document(PathBuf::from(DIR).join("deck.showtime")))
+            Ok(PreviewTarget::Document(
+                PathBuf::from(DIR).join("deck.showtime")
+            ))
         );
     }
 
@@ -4615,14 +4694,19 @@ mod ws_log_rotation_tests {
         assert!(is_sidecar_access_log(
             "[req] GET /sessions/ws origin=tauri://localhost host=127.0.0.1:4011 -> 101 2ms"
         ));
-        assert!(!is_sidecar_access_log("[portuni] sessions-ws upgrade failed"));
+        assert!(!is_sidecar_access_log(
+            "[portuni] sessions-ws upgrade failed"
+        ));
         assert!(!is_sidecar_access_log("Error: boom [req] inside"));
     }
 
     #[test]
     fn rotates_only_at_or_past_the_cap() {
         assert!(!should_rotate_ws_log(0, WS_LOG_MAX_BYTES));
-        assert!(!should_rotate_ws_log(WS_LOG_MAX_BYTES - 1, WS_LOG_MAX_BYTES));
+        assert!(!should_rotate_ws_log(
+            WS_LOG_MAX_BYTES - 1,
+            WS_LOG_MAX_BYTES
+        ));
         assert!(should_rotate_ws_log(WS_LOG_MAX_BYTES, WS_LOG_MAX_BYTES));
         assert!(should_rotate_ws_log(WS_LOG_MAX_BYTES * 3, WS_LOG_MAX_BYTES));
     }
@@ -4642,7 +4726,10 @@ mod ws_log_rotation_tests {
         let rotated = p.with_extension("log.1");
         assert!(rotated.exists(), "previous generation must be kept");
         let current = std::fs::read_to_string(&p).unwrap();
-        assert_eq!(current, "after rotation\n", "logging continues into a fresh file");
+        assert_eq!(
+            current, "after rotation\n",
+            "logging continues into a fresh file"
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -4675,7 +4762,8 @@ mod token_rotation_tests {
             Ok(())
         }
         fn cache(&mut self, ws_id: &str, token: &str) -> Result<(), String> {
-            self.auth_tokens.insert(ws_id.to_string(), token.to_string());
+            self.auth_tokens
+                .insert(ws_id.to_string(), token.to_string());
             Ok(())
         }
         fn restart_sidecar(&mut self, ws_id: &str, token: &str) -> Result<(), String> {
@@ -4683,11 +4771,13 @@ mod token_rotation_tests {
                 return Err("sidecar binary missing".to_string());
             }
             let cached = self.auth_tokens.get(ws_id).cloned();
-            self.spawned.push((ws_id.to_string(), token.to_string(), cached));
+            self.spawned
+                .push((ws_id.to_string(), token.to_string(), cached));
             Ok(())
         }
         fn report_backend_error(&mut self, ws_id: &str, msg: &str) {
-            self.backend_errors.push((ws_id.to_string(), msg.to_string()));
+            self.backend_errors
+                .push((ws_id.to_string(), msg.to_string()));
         }
     }
 
@@ -4701,7 +4791,10 @@ mod token_rotation_tests {
 
         assert_eq!(out, "fresh");
         assert_eq!(host.keychain.get("acme").map(String::as_str), Some("fresh"));
-        assert_eq!(host.auth_tokens.get("acme").map(String::as_str), Some("fresh"));
+        assert_eq!(
+            host.auth_tokens.get("acme").map(String::as_str),
+            Some("fresh")
+        );
         // One respawn of that workspace's sidecar, spawned with the new token
         // while AuthTokens already held it.
         assert_eq!(
@@ -4735,7 +4828,10 @@ mod token_rotation_tests {
         host.auth_tokens.insert("acme".into(), "old".into());
 
         assert!(rotate_mcp_token(&mut host, "acme", "fresh".into()).is_err());
-        assert_eq!(host.auth_tokens.get("acme").map(String::as_str), Some("old"));
+        assert_eq!(
+            host.auth_tokens.get("acme").map(String::as_str),
+            Some("old")
+        );
         assert!(host.spawned.is_empty());
     }
 }
@@ -4745,15 +4841,24 @@ mod request_id_tests {
     use super::*;
 
     fn headers(pairs: &[(&str, &str)]) -> HashMap<String, String> {
-        pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+        pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
     }
 
     #[test]
     fn request_id_is_read_case_insensitively() {
-        let h = headers(&[("content-type", "application/json"), ("x-portuni-request-id", "01JABC")]);
+        let h = headers(&[
+            ("content-type", "application/json"),
+            ("x-portuni-request-id", "01JABC"),
+        ]);
         assert_eq!(request_id_from_headers(Some(&h)).as_deref(), Some("01JABC"));
         let h = headers(&[("X-Portuni-Request-Id", "req_1-a")]);
-        assert_eq!(request_id_from_headers(Some(&h)).as_deref(), Some("req_1-a"));
+        assert_eq!(
+            request_id_from_headers(Some(&h)).as_deref(),
+            Some("req_1-a")
+        );
         assert_eq!(request_id_from_headers(None), None);
     }
 

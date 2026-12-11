@@ -56,7 +56,7 @@ describe("ui trail", () => {
         code: "INTERNAL_ERROR",
         body: '{"name":"Secret project"}',
         response: '{"error":"x"}',
-      }) as Parameters<typeof trail.record>[0],
+      }),
     );
     trail.record({ kind: "error", label: "react-render", error: new TypeError("x is undefined") });
     const allowed = {

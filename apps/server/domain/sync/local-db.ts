@@ -238,7 +238,7 @@ export async function getFileStates(fileIds: string[]): Promise<Map<string, File
       args: chunk,
     });
     for (const row of r.rows) {
-      const mapped = mapFileStateRow(row as unknown as Record<string, unknown>);
+      const mapped = mapFileStateRow(row);
       out.set(mapped.file_id, mapped);
     }
   }
@@ -254,7 +254,7 @@ export async function findFileStateByInode(
     sql: "SELECT * FROM file_state WHERE cached_ino = ? AND cached_dev = ?",
     args: [ino, dev],
   });
-  return r.rows.map((row) => mapFileStateRow(row as unknown as Record<string, unknown>));
+  return r.rows.map((row) => mapFileStateRow(row));
 }
 
 export async function deleteFileState(fileId: string): Promise<void> {

@@ -5,8 +5,7 @@
 
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { Readable, Writable } from "node:stream";
-import type { IncomingMessage, ServerResponse } from "node:http";
+import { capturingResponse, fakeRequest } from "./helpers/http-fakes.js";
 import { ulid } from "ulid";
 import { openTestDb } from "./helpers/db.js";
 import type { DbClient } from "../apps/server/infra/db.js";
@@ -26,27 +25,13 @@ function makeIdentity(scope: RequestIdentity["globalScope"] = "write"): RequestI
 async function call(method: string, path: string, body?: unknown): Promise<{ statusCode: number; body: string }> {
   const captured = { statusCode: 0, body: "" };
   const bodyStr = body !== undefined ? JSON.stringify(body) : "";
-  const req = new Readable({
-    read() {
-      if (bodyStr) this.push(Buffer.from(bodyStr));
-      this.push(null);
-    },
-  }) as unknown as IncomingMessage;
-  req.method = method;
-  req.url = path;
-  req.headers = body !== undefined ? { "content-type": "application/json" } : {};
-  const res = new Writable({
-    write(chunk: Buffer, _enc: string, cb: () => void) {
-      captured.body += chunk.toString();
-      cb();
-    },
-  }) as unknown as ServerResponse;
-  (res as unknown as { writeHead: (code: number) => void }).writeHead = (code) => {
-    captured.statusCode = code;
-  };
-  (res as unknown as { end: (data?: string) => void }).end = (data) => {
-    if (data) captured.body += data;
-  };
+  const req = fakeRequest(
+    method,
+    path,
+    body !== undefined ? { "content-type": "application/json" } : {},
+    bodyStr,
+  );
+  const res = capturingResponse(req, captured);
   await routeApiRequest(req, res, new URL(`http://localhost${path}`), makeIdentity());
   return captured;
 }
@@ -77,7 +62,7 @@ describe("POST /nodes/config-batch", () => {
     await addDataSource(db, SOLO, { node_id: projectId, name: "CRM", kind: "database" } as Parameters<typeof addDataSource>[2]);
   });
 
-  after(() => setDbForTesting(null as unknown as DbClient));
+  after(() => setDbForTesting(null));
 
   it("answers every known node's orientation and data sources in one request; unknown ids are left out", async () => {
     const res = await call("POST", "/nodes/config-batch", { node_ids: [projectId, "01NOPE0000000000000000000", orgId] });
