@@ -296,8 +296,10 @@ edges, org invariant), pak identicke prikazy na produkci. Nulova ztrata.
    PRAGMA na jednom spojeni (fix v 017). Plati pro vsechny budouci rebuildy.
 2. **Migrace testovat proti realne Turso DB (fork), ne jen `:memory:`** — HTTP vrstva
    ma jinou semantiku spojeni nez embedded SQLite.
-3. **Pred kazdym deploym s migraci: `npm run backup`** — dnesni zaloha ze 04:10 byla
-   zachranna sit, i kdyz nakonec nebyla potreba.
+3. **Pred kazdym deploym s migraci zaloha** — dela a overuje ji sam deploy
+   (`deploy/release.sh`, krok 4 v `docs/deploy.md`) pred prepnutim releasu; bez overene
+   zalohy se nenasadi nic, rucni `npm run backup` neni potreba. Dnesni zaloha ze 04:10
+   byla zachranna sit, i kdyz nakonec nebyla potreba.
 4. `CREATE TABLE IF NOT EXISTS` v DDL umi maskovat selhanou migraci (prazdna tabulka
    + isApplied probe na novy CHECK = migrace "aplikovana"). isApplied proby psat tak,
    aby selhaly i na prazdnem torzu.
