@@ -205,9 +205,10 @@ auth mode.
 1. Read `docs/lessons-learned.md` §7 first. A table rebuild is one
    `executeMultiple` script (Turso over HTTP does not keep `PRAGMA
    foreign_keys = OFF` across separate `execute` calls); test a migration
-   against a real Turso fork, not only `:memory:`; run `npm run backup`
-   before deploying one; write `isApplied` probes so they fail on an empty
-   torso of a table.
+   against a real Turso fork, not only `:memory:`; the deploy takes and
+   checks a backup itself before it switches the release (`docs/deploy.md`,
+   step 4), so there is no manual `npm run backup` before deploying one;
+   write `isApplied` probes so they fail on an empty torso of a table.
 2. Add the libsql entry to `MIGRATIONS` in `schema-migrations.ts` **and**
    extend `PG_BASELINE_DDL` (and `PG_BASELINE_TRIGGERS` if a trigger
    changes) in `schema.pg.ts`. Do not add a `pg-002` to `PG_MIGRATIONS`
