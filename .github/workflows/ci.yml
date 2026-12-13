@@ -23,7 +23,7 @@ jobs:
     name: CI
     permissions:
       contents: read
-    uses: honzapav/ci-recipe/.github/workflows/ci.yml@fa3e476101612d55a0769530f6c9bec9b5bf2699 # v1.2.0
+    uses: honzapav/ci-recipe/.github/workflows/ci.yml@86aa4f1bd2d30c9e476710edc49dff457c6dee03 # v1.4.0
     with:
       node-version: '24'
       install-command: npm run setup

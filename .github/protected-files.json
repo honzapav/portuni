@@ -42,5 +42,8 @@
       "path": "package.json",
       "key": "simple-git-hooks"
     }
+  ],
+  "releasePleaseAuthors": [
+    "honzapav"
   ]
 }
