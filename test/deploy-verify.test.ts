@@ -42,9 +42,10 @@ function getter(fx: Fixture, seen: string[] = []): GithubGet {
   };
 }
 
-const commit = (sha: string, message: string) => ({
+const commit = (sha: string, message: string, parents: string[] = []) => ({
   sha,
   commit: { message, committer: { date: MERGED_AT } },
+  parents: parents.map((p) => ({ sha: p })),
 });
 const pull = (n: number, sha: string, base = "main") => ({
   number: n,
@@ -76,7 +77,7 @@ function okFixture(): Fixture {
     [RANGE]: {
       status: "ahead",
       total_commits: 2,
-      commits: [commit(B, "fix: one (#10)"), commit(C, "feat: two (#11)\n\nbody")],
+      commits: [commit(B, "fix: one (#10)", [A]), commit(C, "feat: two (#11)\n\nbody", [B])],
     },
     [PULLS_B]: [pull(10, B)],
     [PULLS_C]: [pull(11, C)],
@@ -146,6 +147,57 @@ describe("verify", () => {
     });
   }
 
+  // A PR merged with a merge commit: main has the merge commit, its branch
+  // commits hang off the second parent.
+  const D = "d".repeat(39) + "4";
+  const E = "e".repeat(39) + "5";
+  function mergeFixture(commits: unknown[]): Fixture {
+    const fx = okFixture();
+    delete fx[PULLS_B];
+    fx[RANGE] = { status: "ahead", total_commits: commits.length, commits };
+    return fx;
+  }
+
+  it("accepts the branch commits of a PR merged with a merge commit", async () => {
+    const r = await check(
+      mergeFixture([
+        commit(D, "ci: first", [A]),
+        commit(E, "ci: second", [D]),
+        commit(C, "Merge pull request #11 from x/y", [A, E]),
+      ]),
+    );
+    assert.equal(r.verdict, "ok", r.lines.join("\n"));
+    assert.ok(r.lines.includes("  ok    ddddddd branch commit of a merged PR: ci: first"));
+    assert.ok(r.lines.includes("  ok    ccccccc PR #11 Merge pull request #11 from x/y"));
+  });
+
+  it("stops on a direct push below a PR merged with a merge commit", async () => {
+    const fx = mergeFixture([
+      commit(B, "fix: pushed", [A]),
+      commit(D, "ci: first", [B]),
+      commit(C, "Merge pull request #11 from x/y", [B, D]),
+    ]);
+    fx[PULLS_B] = [];
+    const r = await check(fx);
+    assert.equal(r.lines.at(-1), "verify: stop (direct push bbbbbbb)");
+  });
+
+  it("stops on a merge commit pushed to main by hand", async () => {
+    const fx = mergeFixture([commit(D, "ci: first", [A]), commit(C, "Merge branch x", [A, D])]);
+    fx[PULLS_C] = [];
+    const r = await check(fx);
+    assert.equal(r.lines.at(-1), "verify: stop (direct push ccccccc)");
+  });
+
+  it("stops when the main line of the target does not reach the deployed SHA", async () => {
+    // The deployed commit is on the second parent: main was replaced by a branch.
+    const root = "f".repeat(40);
+    const fx = mergeFixture([commit(D, "ci: first", [root]), commit(C, "Merge main into x", [D, A])]);
+    fx[`GET /repos/${REPO}/commits/${D}/pulls`] = [pull(12, D)];
+    const r = await check(fx);
+    assert.equal(r.lines.at(-1), "verify: stop (deployed SHA is not on the main line of the target)");
+  });
+
   it("stops when the deployed SHA is not an ancestor of the target", async () => {
     const fx = okFixture();
     (fx[RANGE] as { status: string }).status = "diverged";
@@ -161,12 +213,12 @@ describe("verify", () => {
     fx[RANGE] = {
       status: "ahead",
       total_commits: 101,
-      commits: shas.slice(0, 100).map((s) => commit(s, "chore: x")),
+      commits: shas.slice(0, 100).map((s, i) => commit(s, "chore: x", [shas[i - 1] ?? A])),
     };
     fx[`GET /repos/${REPO}/compare/${A}...${C}?per_page=100&page=2`] = {
       status: "ahead",
       total_commits: 101,
-      commits: [commit(C, "feat: two (#11)")],
+      commits: [commit(C, "feat: two (#11)", [shas[99] ?? ""])],
     };
     shas.slice(0, 100).forEach((s, i) => {
       fx[`GET /repos/${REPO}/commits/${s}/pulls`] = [pull(100 + i, s)];
