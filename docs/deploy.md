@@ -24,8 +24,9 @@ without a checked backup taken right before.
    `tsconfig.json`): a restart drops every live WebSocket and session.
 2. **Verify** (`deploy/verify.ts`, run from the deployed release as
    `current/deploy/verify.mjs`): the target is in `main`; every commit since
-   the deployed one is the merge commit of a PR merged into `main` (no direct
-   pushes); the newest run of workflow `CI` for the **push** to `main` on the
+   the deployed one on the main line (first parents) is the merge commit of a
+   PR merged into `main` (no direct pushes; the branch commits of a PR merged
+   with a merge commit came in through that PR); the newest run of workflow `CI` for the **push** to `main` on the
    target concluded `success` (a green PR run is not enough). The repository
    is public, so the GitHub API needs no token; `GITHUB_TOKEN` (read-only)
    only raises the rate limit. CI still running = wait for the next run; a

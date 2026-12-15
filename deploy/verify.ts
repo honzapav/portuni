@@ -9,9 +9,12 @@
 //
 // Stops when
 //   1. the target SHA is not in main;
-//   2. a commit between the deployed and the target SHA is not the
-//      merge_commit_sha of a PR merged into main (a direct push to main);
-//      skipped with --first, which has no deployed SHA to compare with;
+//   2. a commit on the main line (first parents) between the deployed and the
+//      target SHA is not the merge_commit_sha of a PR merged into main (a
+//      direct push to main), or that line does not reach the deployed SHA.
+//      Commits off the main line are the branch commits of a PR merged with a
+//      merge commit: they came in through that PR. Skipped with --first, which
+//      has no deployed SHA to compare with;
 //   3. the newest run of workflow `CI` for event `push` on the target SHA did
 //      not conclude `success` (a green run on the head SHA of the PR is not
 //      enough: the push run tests the commit that is actually deployed).
@@ -58,6 +61,7 @@ const PAGE = 100;
 interface CompareCommit {
   sha: string;
   commit: { message: string; committer?: { date?: string } };
+  parents: { sha: string }[];
 }
 interface Compare {
   status: string;
@@ -88,7 +92,7 @@ const SHA = /^[0-9a-f]{40}$/;
 const short = (sha: string) => sha.slice(0, 7);
 const title = (c: CompareCommit) => (c.commit.message.split("\n")[0] ?? "").slice(0, 72);
 
-/** Check 2: every commit of deployed..target is the merge commit of a PR into main. */
+/** Check 2: every commit on the main line of deployed..target is the merge commit of a PR into main. */
 async function checkRange(
   input: VerifyInput & { deployed: string },
   lines: string[],
@@ -111,7 +115,25 @@ async function checkRange(
     );
   }
   lines.push(`  commits between deployed and target: ${commits.length}`);
+  // The main line: first parents from the target down to the deployed SHA.
+  const bySha = new Map(commits.map((c) => [c.sha, c]));
+  const mainLine = new Set<string>();
+  let at: string | undefined = target;
+  while (at !== undefined && !mainLine.has(at)) {
+    const c = bySha.get(at);
+    if (!c) break;
+    mainLine.add(at);
+    at = c.parents[0]?.sha;
+  }
+  if (range.status === "ahead" && at !== deployed) {
+    stops.push("deployed SHA is not on the main line of the target");
+    lines.push("  STOP  the first parents of the target do not lead to the deployed SHA");
+  }
   for (const c of commits) {
+    if (!mainLine.has(c.sha)) {
+      lines.push(`  ok    ${short(c.sha)} branch commit of a merged PR: ${title(c)}`);
+      continue;
+    }
     const pulls = (await get(`/repos/${repo}/commits/${c.sha}/pulls`)) as Pull[];
     const pr = pulls.find(
       (p) => p.merged_at !== null && p.base.ref === "main" && p.merge_commit_sha === c.sha,
