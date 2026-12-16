@@ -5,8 +5,7 @@
     "claudeToken": "sandcastle.claude-code.oauth-token",
     "claudeTokens": {
       "osobni": "sandcastle.claude-code.oauth-token",
-      "tempo": "sandcastle.claude-code.oauth-token-tempo",
-      "jrd": "skill.sandcastle-jrd.claude-oauth-token"
+      "tempo": "sandcastle.claude-code.oauth-token-tempo"
     },
     "notifySecrets": { "NTFY_TOPIC": "sandcastle.ntfy.topic" }
   },
