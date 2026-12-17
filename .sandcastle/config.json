@@ -15,6 +15,7 @@
     "installationId": "191716787",
     "privateKeyKeychainService": "aiq.github.app.firebird.private-key"
   },
+  "trustedAuthors": ["honzapav", "firebird-aiq-agent[bot]"],
   "branchPrefix": "ralph/backlog",
   "maxIterations": 10,
   "maxRuns": 24,
