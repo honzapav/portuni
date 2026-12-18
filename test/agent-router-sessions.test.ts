@@ -306,6 +306,9 @@ class FakeCentral implements CentralClient {
   async getFileRaw(): ReturnType<CentralClient["getFileRaw"]> {
     throw new Error("not used in this test");
   }
+  async downloadFile(): ReturnType<CentralClient["downloadFile"]> {
+    throw new Error("not used in this test");
+  }
   async putFileRaw(): ReturnType<CentralClient["putFileRaw"]> {
     throw new Error("not used in this test");
   }

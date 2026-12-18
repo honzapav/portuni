@@ -1,8 +1,13 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import {
   createHttpCentralClient,
   CentralHttpError,
+  CentralUnreachableError,
 } from "../apps/server/domain/sync/central/client.js";
 
 interface Captured {
@@ -59,21 +64,128 @@ describe("createHttpCentralClient", () => {
     assert.deepEqual(JSON.parse(calls[0].body ?? ""), { relPath: "wip/a.md" });
   });
 
-  it("getFileRaw decodes base64 and carries version + canonical hash", async () => {
+  it("getFileRaw asks for the raw stream and hashes the bytes itself", async () => {
     const bytes = Buffer.from([0x00, 0x01, 0xff]);
-    const { fetchImpl, calls } = fakeFetch([
-      {
+    const calls: string[] = [];
+    const fetchImpl = (async (url: RequestInfo | URL) => {
+      calls.push(String(url));
+      return new Response(bytes, {
         status: 200,
-        json: { content_base64: bytes.toString("base64"), version: "v", canonical_hash: "h" },
-      },
-    ]);
+        headers: { "content-type": "application/octet-stream", "x-portuni-hash-algo": "md5" },
+      });
+    }) as typeof fetch;
     const c = createHttpCentralClient({ ...BASE, fetchImpl });
     const r = await c.getFileRaw("N1", "wip/p.png");
     assert.deepEqual(r.bytes, bytes);
-    assert.equal(r.version, "v");
-    assert.equal(r.canonicalHash, "h");
-    assert.ok(calls[0].url.includes("encoding=base64"));
-    assert.ok(calls[0].url.includes("path=wip%2Fp.png"));
+    assert.equal(r.version, createHash("sha256").update(bytes).digest("hex"));
+    assert.equal(r.canonicalHash, createHash("md5").update(bytes).digest("hex"));
+    assert.ok(calls[0].includes("encoding=raw"));
+    assert.ok(calls[0].includes("path=wip%2Fp.png"));
+  });
+
+  it("a central without the raw read answers JSON: the download falls back to base64", async () => {
+    const bytes = Buffer.from("old central");
+    const calls: string[] = [];
+    const fetchImpl = (async (url: RequestInfo | URL) => {
+      calls.push(String(url));
+      const body = String(url).includes("encoding=base64")
+        ? { content_base64: bytes.toString("base64"), version: "v", canonical_hash: "h" }
+        : { content: "old central", version: "v" };
+      return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+    }) as typeof fetch;
+    const dir = await mkdtemp(join(tmpdir(), "portuni-cc-"));
+    try {
+      const dest = join(dir, "f");
+      const r = await createHttpCentralClient({ ...BASE, fetchImpl }).downloadFile("N1", "wip/a.md", dest);
+      assert.deepEqual(r, { version: "v", canonicalHash: "h", size: bytes.length });
+      assert.deepEqual(await readFile(dest), bytes);
+      assert.equal(calls.length, 2);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a central without the raw read answers 415 for a binary file: the download falls back to base64", async () => {
+    const bytes = Buffer.from([0x25, 0x50, 0x44, 0x46, 0x00]);
+    const calls: string[] = [];
+    const fetchImpl = (async (url: RequestInfo | URL) => {
+      calls.push(String(url));
+      if (String(url).includes("encoding=base64")) {
+        return new Response(
+          JSON.stringify({ content_base64: bytes.toString("base64"), version: "v", canonical_hash: "h" }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response(JSON.stringify({ error: "not editable", code: "NOT_EDITABLE" }), {
+        status: 415,
+        headers: { "content-type": "application/json" },
+      });
+    }) as typeof fetch;
+    const r = await createHttpCentralClient({ ...BASE, fetchImpl }).getFileRaw("N1", "wip/a.pdf");
+    assert.deepEqual(r.bytes, bytes);
+    assert.equal(calls.length, 2);
+  });
+
+  it("a native file stays NOT_EDITABLE after the fallback", async () => {
+    const fetchImpl = (async () =>
+      new Response(JSON.stringify({ error: "native", code: "NOT_EDITABLE" }), {
+        status: 415,
+        headers: { "content-type": "application/json" },
+      })) as typeof fetch;
+    await assert.rejects(
+      () => createHttpCentralClient({ ...BASE, fetchImpl }).downloadFile("N1", "wip/doc.gdoc", null),
+      (e: unknown) => e instanceof CentralHttpError && e.status === 415 && e.code === "NOT_EDITABLE",
+    );
+  });
+
+  it("a retried download starts the destination over, and a short body is never accepted", async () => {
+    const bytes = Buffer.from("0123456789");
+    let n = 0;
+    let alwaysShort = false;
+    const fetchImpl = (async () => {
+      n += 1;
+      // First answer: the length of the file but only half of it.
+      const body = n === 1 || alwaysShort ? bytes.subarray(0, 5) : bytes;
+      return new Response(body, {
+        status: 200,
+        headers: { "content-type": "application/octet-stream", "content-length": String(bytes.length) },
+      });
+    }) as typeof fetch;
+    const dir = await mkdtemp(join(tmpdir(), "portuni-cc-"));
+    try {
+      const dest = join(dir, "f");
+      const r = await createHttpCentralClient({ ...BASE, fetchImpl }).downloadFile("N1", "wip/a.bin", dest);
+      assert.equal(n, 2);
+      assert.equal(r.size, bytes.length);
+      assert.deepEqual(await readFile(dest), bytes);
+
+      alwaysShort = true;
+      await assert.rejects(
+        () => createHttpCentralClient({ ...BASE, fetchImpl }).downloadFile("N1", "wip/a.bin", join(dir, "g")),
+        (e: unknown) => e instanceof CentralUnreachableError && /ended at 5 of 10/.test(e.message),
+      );
+      assert.deepEqual((await readdir(dir)).sort(), ["f"]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a download that stops sending is aborted by the stall budget", async () => {
+    const fetchImpl = (async (_url: RequestInfo | URL, init?: RequestInit) => {
+      const signal = init?.signal;
+      const body = new ReadableStream<Uint8Array>({
+        start(ctl) {
+          ctl.enqueue(new Uint8Array([1, 2, 3]));
+          signal?.addEventListener("abort", () => ctl.error(signal.reason));
+        },
+      });
+      return new Response(body, { status: 200, headers: { "content-type": "application/octet-stream" } });
+    }) as typeof fetch;
+    const c = createHttpCentralClient({ ...BASE, fetchImpl, requestTimeoutMs: 50 });
+    await assert.rejects(
+      () => c.downloadFile("N1", "wip/a.bin", null),
+      (e: unknown) => e instanceof CentralUnreachableError && /stalled/.test(e.message),
+    );
   });
 
   it("putFileRaw sends the raw bytes as an octet-stream body + baseVersion in the query and maps CONFLICT", async () => {

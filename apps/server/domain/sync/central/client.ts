@@ -19,6 +19,9 @@ import type { OrientationSummary } from "../../write-scope.js";
 import type { ErrorParams } from "../../../shared/error-codes.js";
 import { readErrorParams } from "../../../shared/error-params.js";
 import { noteRemoteFileLimit } from "../file-size-limit.js";
+import { RAW_FILE_HEADERS } from "../raw-file-headers.js";
+import { createHash } from "node:crypto";
+import { open, rm } from "node:fs/promises";
 import { currentRequestId, newRequestId } from "../../../infra/request-context.js";
 import type {
   CreateDraftSessionInput,
@@ -72,6 +75,12 @@ export interface PutFileOpts {
   force?: boolean;
 }
 
+export interface DownloadedFile {
+  version: string;
+  canonicalHash: string;
+  size: number;
+}
+
 export interface CentralClient {
   syncInfo(nodeId: string): Promise<NodeSyncInfo>;
   // One request for many nodes (cross-mirror pending aggregate). Hidden or
@@ -95,10 +104,16 @@ export interface CentralClient {
     relative_path: string | null;
     mime_type: string | null;
   }>;
+  // The whole file in memory, for a read that needs the bytes. A pull into a
+  // mirror, or a check that needs only the hash, uses downloadFile.
   getFileRaw(
     nodeId: string,
     relPath: string,
   ): Promise<{ bytes: Buffer; version: string; canonicalHash: string }>;
+  // Streams the file into `destPath` (created or truncated; removed again
+  // when the download fails), or with null only hashes it, so neither this
+  // device nor central holds the file. `version` is the sha256 of the bytes.
+  downloadFile(nodeId: string, relPath: string, destPath: string | null): Promise<DownloadedFile>;
   putFileRaw(
     nodeId: string,
     relPath: string,
@@ -218,6 +233,80 @@ const MUTATION_TIMEOUT_MS = 30_000;
 // mutation budget.
 const UPLOAD_MIN_BYTES_PER_SEC = 256 * 1024;
 
+// A download's budget: the GET budget for the answer to start, then one
+// second per 256 KiB of the announced length on top (the upload's rate),
+// and never more than DOWNLOAD_STALL_MS without a byte arriving.
+const DOWNLOAD_MIN_BYTES_PER_SEC = 256 * 1024;
+const DOWNLOAD_STALL_MS = 30_000;
+
+// Where a download's bytes go. One is opened per attempt, so a retry starts
+// from an empty destination.
+interface DownloadSink {
+  write(chunk: Buffer): Promise<void>;
+  close(): Promise<void>;
+  abort(): Promise<void>;
+}
+
+// A local failure of the sink (disk full, no permission): not central's,
+// so it is neither retried nor reported as an unreachable central.
+class SinkError extends Error {
+  constructor(readonly original: unknown) {
+    super(original instanceof Error ? original.message : String(original));
+  }
+}
+
+function memorySink(into: Buffer[]): DownloadSink {
+  into.length = 0;
+  return {
+    async write(chunk) {
+      into.push(chunk);
+    },
+    close: async () => undefined,
+    async abort() {
+      into.length = 0;
+    },
+  };
+}
+
+async function fileSink(path: string): Promise<DownloadSink> {
+  const fh = await open(path, "w");
+  let closed = false;
+  const close = async () => {
+    if (closed) return;
+    closed = true;
+    await fh.close();
+  };
+  return {
+    async write(chunk) {
+      await fh.write(chunk);
+    },
+    close,
+    async abort() {
+      await close().catch(ignoreFailure);
+      await rm(path, { force: true });
+    },
+  };
+}
+
+// Cleanup after a failure that is already being reported: its own failure
+// would only hide the first one.
+function ignoreFailure(): undefined {
+  return undefined;
+}
+
+const NULL_SINK: DownloadSink = {
+  write: async () => undefined,
+  close: async () => undefined,
+  abort: async () => undefined,
+};
+
+type DownloadOutcome =
+  | { kind: "ok"; file: DownloadedFile }
+  | { kind: "status"; status: number; json: unknown }
+  // An answer that is not a byte stream: a central from before the raw
+  // read treats encoding=raw as a text read.
+  | { kind: "not_raw" };
+
 // A request body that is sent as-is instead of as JSON.
 interface RawBody {
   raw: Buffer<ArrayBuffer>;
@@ -293,6 +382,138 @@ export function createHttpCentralClient(args: HttpClientArgs): CentralClient {
         throw new CentralUnreachableError(e);
       }
     }
+  }
+
+  async function downloadOnce(
+    path: string,
+    openSink: () => Promise<DownloadSink>,
+    requestId: string,
+  ): Promise<DownloadOutcome> {
+    const ctl = new AbortController();
+    const headerMs = args.requestTimeoutMs ?? GET_TIMEOUT_MS;
+    const stallMs = args.requestTimeoutMs ?? DOWNLOAD_STALL_MS;
+    let stall = setTimeout(() => ctl.abort(new Error(`no answer from central within ${headerMs} ms`)), headerMs);
+    let deadline: ReturnType<typeof setTimeout> | null = null;
+    try {
+      const res = await doFetch(`${base}${path}`, {
+        method: "GET",
+        headers: { authorization: `Bearer ${args.token}`, "x-portuni-request-id": requestId },
+        signal: ctl.signal,
+      });
+      if (res.status !== 200) {
+        let json: unknown = null;
+        try {
+          json = await res.json();
+        } catch {
+          /* non-JSON error body */
+        }
+        return { kind: "status", status: res.status, json };
+      }
+      const ct = (res.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+      if (ct !== "application/octet-stream" || !res.body) {
+        await res.body?.cancel().catch(ignoreFailure);
+        return { kind: "not_raw" };
+      }
+      const lenHeader = res.headers.get("content-length");
+      const expected = lenHeader !== null && /^\d+$/.test(lenHeader) ? Number(lenHeader) : null;
+      if (expected !== null) {
+        const budget = headerMs + Math.ceil(expected / DOWNLOAD_MIN_BYTES_PER_SEC) * 1000;
+        deadline = setTimeout(() => ctl.abort(new Error(`download of ${expected} bytes outran ${budget} ms`)), budget);
+      }
+      const armStall = () => {
+        clearTimeout(stall);
+        stall = setTimeout(() => ctl.abort(new Error(`download stalled for ${stallMs} ms`)), stallMs);
+      };
+      armStall();
+      const reported = res.headers.get(RAW_FILE_HEADERS.canonicalHash)?.toLowerCase() || null;
+      const algo = res.headers.get(RAW_FILE_HEADERS.hashAlgo) === "md5" ? "md5" : "sha256";
+      const sha = createHash("sha256");
+      const canon = reported === null && algo === "md5" ? createHash("md5") : null;
+      let sink: DownloadSink;
+      try {
+        sink = await openSink();
+      } catch (e) {
+        await res.body.cancel().catch(ignoreFailure);
+        throw new SinkError(e);
+      }
+      let n = 0;
+      try {
+        for await (const raw of res.body as AsyncIterable<Uint8Array>) {
+          armStall();
+          const chunk = Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength);
+          n += chunk.length;
+          sha.update(chunk);
+          canon?.update(chunk);
+          try {
+            await sink.write(chunk);
+          } catch (e) {
+            throw new SinkError(e);
+          }
+        }
+        if (expected !== null && n !== expected) {
+          throw new Error(`download ended at ${n} of ${expected} bytes`);
+        }
+        try {
+          await sink.close();
+        } catch (e) {
+          throw new SinkError(e);
+        }
+      } catch (e) {
+        await sink.abort().catch(ignoreFailure);
+        throw e;
+      }
+      const version = sha.digest("hex");
+      return {
+        kind: "ok",
+        file: { version, canonicalHash: reported ?? (canon ? canon.digest("hex") : version), size: n },
+      };
+    } finally {
+      clearTimeout(stall);
+      if (deadline) clearTimeout(deadline);
+    }
+  }
+
+  // GET /nodes/:id/file?encoding=raw: the file as a stream, hashed here as
+  // it arrives. Retried once like every request; a sink failure is not.
+  async function download(
+    nodeId: string,
+    relPath: string,
+    openSink: () => Promise<DownloadSink>,
+  ): Promise<DownloadedFile> {
+    const p = `/nodes/${encodeURIComponent(nodeId)}/file?path=${encodeURIComponent(relPath)}&encoding=raw`;
+    const requestId = currentRequestId() ?? newRequestId();
+    let out: DownloadOutcome;
+    try {
+      out = await downloadOnce(p, openSink, requestId);
+    } catch (first) {
+      if (first instanceof SinkError) throw first.original;
+      try {
+        out = await downloadOnce(p, openSink, requestId);
+      } catch (e) {
+        if (e instanceof SinkError) throw e.original;
+        throw new CentralUnreachableError(e);
+      }
+    }
+    if (out.kind === "ok") return out.file;
+    // A central without the raw read takes encoding=raw for the editor's text
+    // read: JSON for text, 415 NOT_EDITABLE for anything binary. Both mean
+    // "ask again the old way"; a real native file answers 415 there too.
+    if (out.kind === "status" && out.status !== 415) throwFor(out.status, p, out.json);
+    // The whole file as base64 JSON.
+    const legacy = `/nodes/${encodeURIComponent(nodeId)}/file?path=${encodeURIComponent(relPath)}&encoding=base64`;
+    const r = await request("GET", legacy);
+    if (r.status !== 200) throwFor(r.status, legacy, r.json);
+    const j = r.json as { content_base64: string; version: string; canonical_hash: string };
+    const bytes = Buffer.from(j.content_base64, "base64");
+    const sink = await openSink();
+    try {
+      await sink.write(bytes);
+      await sink.close();
+    } catch (e) {
+      await sink.abort().catch(ignoreFailure);
+      throw e;
+    }
+    return { version: j.version, canonicalHash: j.canonical_hash, size: bytes.length };
   }
 
   function throwFor(status: number, path: string, json: unknown): never {
@@ -398,15 +619,13 @@ export function createHttpCentralClient(args: HttpClientArgs): CentralClient {
     },
 
     async getFileRaw(nodeId, relPath) {
-      const p = `/nodes/${encodeURIComponent(nodeId)}/file?path=${encodeURIComponent(relPath)}&encoding=base64`;
-      const r = await request("GET", p);
-      if (r.status !== 200) throwFor(r.status, p, r.json);
-      const j = r.json as { content_base64: string; version: string; canonical_hash: string };
-      return {
-        bytes: Buffer.from(j.content_base64, "base64"),
-        version: j.version,
-        canonicalHash: j.canonical_hash,
-      };
+      const chunks: Buffer[] = [];
+      const f = await download(nodeId, relPath, async () => memorySink(chunks));
+      return { bytes: Buffer.concat(chunks, f.size), version: f.version, canonicalHash: f.canonicalHash };
+    },
+
+    async downloadFile(nodeId, relPath, destPath) {
+      return download(nodeId, relPath, destPath === null ? async () => NULL_SINK : () => fileSink(destPath));
     },
 
     async putFileRaw(nodeId, relPath, bytes, opts) {
