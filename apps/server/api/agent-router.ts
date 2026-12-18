@@ -1330,11 +1330,12 @@ export function createAgentRouter(client: CentralClient, opts?: AgentRouterOpts)
         try {
           const filename = relPath.split("/").pop() ?? relPath;
           const mime = mimeFor(filename);
-          const raw = await client.getFileRaw(nodeId, relPath);
           if (url.searchParams.get("version_only") === "1") {
-            respondJson(res, 200, { version: raw.version } satisfies FileVersionResponse);
+            const { version } = await client.downloadFile(nodeId, relPath, null);
+            respondJson(res, 200, { version } satisfies FileVersionResponse);
             return true;
           }
+          const raw = await client.getFileRaw(nodeId, relPath);
           if (isShowtimePath(relPath)) {
             let entry: Buffer | null = null;
             try {

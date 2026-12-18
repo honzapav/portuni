@@ -283,6 +283,9 @@ describe("team workspace: central errors reach the agent router's response (#531
     async getFileRaw(): Promise<never> {
       throw new CentralHttpError("file not found: wip/a.md", 404, "NOT_FOUND", undefined, { path: "wip/a.md" });
     },
+    async downloadFile(): Promise<never> {
+      throw new CentralHttpError("file not found: wip/a.md", 404, "NOT_FOUND", undefined, { path: "wip/a.md" });
+    },
     async deleteFileRecord(nodeId: string, fileId: string): Promise<never> {
       if (fileId === "F-uncoded") throw new CentralHttpError("not found", 404);
       throw new CentralHttpError(`file ${fileId} not found`, 404, "FILE_NOT_FOUND", undefined, { fileId, nodeId });

@@ -623,6 +623,16 @@ export function createDriveAdapter(
     return fileRefFrom(file, path);
   }
 
+  // The object's bytes (alt=media), answered but not yet read.
+  async function fetchMedia(path: string): Promise<Response> {
+    const id = await resolvePathToFileId(path);
+    if (!id) throw new Error(`Drive get: file not found at ${path}`);
+    const params = withSAD(new URLSearchParams({ alt: "media" }));
+    const res = await driveFetch(`${DRIVE_API}/files/${id}?${params.toString()}`, { headers: await authHeaders() });
+    if (!res.ok) throw new Error(`Drive get: ${res.status} ${await res.text()}`);
+    return res;
+  }
+
   const adapter: FileAdapter = {
     async put(path, content, opts) {
       if (content.length > MULTIPART_MAX_BYTES) {
@@ -651,12 +661,18 @@ export function createDriveAdapter(
     },
 
     async get(path) {
-      const id = await resolvePathToFileId(path);
-      if (!id) throw new Error(`Drive get: file not found at ${path}`);
-      const params = withSAD(new URLSearchParams({ alt: "media" }));
-      const res = await driveFetch(`${DRIVE_API}/files/${id}?${params.toString()}`, { headers: await authHeaders() });
-      if (!res.ok) throw new Error(`Drive get: ${res.status} ${await res.text()}`);
+      const res = await fetchMedia(path);
       return Buffer.from(await res.arrayBuffer());
+    },
+
+    async getStream(path) {
+      const res = await fetchMedia(path);
+      if (!res.body) throw new Error("Drive get: response has no body");
+      // A compressed answer's Content-Length counts the compressed bytes,
+      // not the file fetch hands out after decoding.
+      const len = res.headers.has("content-encoding") ? null : res.headers.get("content-length");
+      const size = len !== null && /^\d+$/.test(len) ? Number(len) : null;
+      return { body: res.body, size };
     },
 
     // The remote sweep deletes a record when stat() answers null, so stat is

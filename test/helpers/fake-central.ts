@@ -4,7 +4,8 @@
 // members (nodeConfigs, changes, listSessionRecordsByIds) stay absent, as on
 // a central that does not offer them.
 
-import type { CentralClient } from "../../apps/server/domain/sync/central/client.js";
+import { writeFile } from "node:fs/promises";
+import type { CentralClient, DownloadedFile } from "../../apps/server/domain/sync/central/client.js";
 
 function unused(name: string): never {
   throw new Error(`CentralClient.${name} not used in this test`);
@@ -18,6 +19,7 @@ export function unusedCentralClient(): CentralClient {
     registerFiles: async () => unused("registerFiles"),
     createFile: async () => unused("createFile"),
     getFileRaw: async () => unused("getFileRaw"),
+    downloadFile: async () => unused("downloadFile"),
     putFileRaw: async () => unused("putFileRaw"),
     renameFile: async () => unused("renameFile"),
     moveFileRecord: async () => unused("moveFileRecord"),
@@ -39,4 +41,14 @@ export function unusedCentralClient(): CentralClient {
     claimHost: async () => unused("claimHost"),
     orientation: async () => unused("orientation"),
   };
+}
+
+// CentralClient.downloadFile for a fake that keeps whole files in memory:
+// what its getFileRaw answered, written to `destPath` (or only hashed).
+export async function downloadFromRaw(
+  raw: { bytes: Buffer; version: string; canonicalHash: string },
+  destPath: string | null,
+): Promise<DownloadedFile> {
+  if (destPath !== null) await writeFile(destPath, raw.bytes);
+  return { version: raw.version, canonicalHash: raw.canonicalHash, size: raw.bytes.length };
 }

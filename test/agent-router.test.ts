@@ -1,3 +1,4 @@
+import { downloadFromRaw } from "./helpers/fake-central.js";
 import { TEST_BEARER, authFetch, useTestBearer } from "./helpers/auth.js";
 import { describe, it, before, after, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
@@ -106,6 +107,10 @@ class FakeCentral implements CentralClient {
     const filename = relPath.split("/").pop() as string;
     this.records.set(remotePath, { id, filename, status: "wip" });
     return { id, filename, remote_name: "test-fs", remote_path: remotePath };
+  }
+
+  async downloadFile(nodeId: string, relPath: string, destPath: string | null) {
+    return downloadFromRaw(await this.getFileRaw(nodeId, relPath), destPath);
   }
 
   async getFileRaw(_nodeId: string, relPath: string) {
