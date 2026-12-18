@@ -96,6 +96,11 @@ export interface FileAdapter {
     opts: { size: number; mimeType?: string },
   ): Promise<FileRef>;
   get(path: string): Promise<Buffer>;
+  // Streamed read: the object's bytes as they arrive, and its size when the
+  // backend reports one. Optional: a backend without it is read whole
+  // through get (file-content-remote.ts, readFileStreamRemote). Throws
+  // before yielding anything when the object cannot be read at all.
+  getStream?(path: string): Promise<{ body: AsyncIterable<Uint8Array>; size: number | null }>;
   stat(path: string): Promise<FileRef | null>;
   list(prefix: string): Promise<FileRef[]>;
   delete(path: string): Promise<void>;

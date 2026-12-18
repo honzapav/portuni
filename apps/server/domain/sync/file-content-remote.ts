@@ -402,6 +402,69 @@ export async function readFileBytesRemote(
   };
 }
 
+// The streamed counterpart of readFileBytesRemote, for the sync agent's
+// download (GET /nodes/:id/file?encoding=raw): the central server passes the
+// remote's bytes through as they arrive instead of holding the file. The
+// canonical hash comes from the remote's stat when it has one; otherwise the
+// receiver computes it with `hash_algo` from the bytes it got (a tracked
+// record's stored hash may be stale, so it only names the algorithm). The
+// version is always the receiver's sha256 of the bytes.
+export async function readFileStreamRemote(
+  db: DbClient,
+  a: { nodeId: string; relPath: string },
+): Promise<{
+  body: AsyncIterable<Uint8Array>;
+  size: number | null;
+  canonical_hash: string | null;
+  hash_algo: "md5" | "sha256";
+  filename: string;
+  mime_type: string | null;
+}> {
+  const { remotePath, filename, record, adapter } = await resolveBytesTarget(db, a);
+  const open = async (): Promise<{ body: AsyncIterable<Uint8Array>; size: number | null }> => {
+    if (adapter.getStream) return adapter.getStream(remotePath);
+    const buf = await adapter.get(remotePath);
+    return { body: (async function* () { yield buf; })(), size: buf.length };
+  };
+
+  if (record?.currentRemoteHash) {
+    let opened: { body: AsyncIterable<Uint8Array>; size: number | null };
+    try {
+      opened = await open();
+    } catch (e) {
+      const stat = await adapter.stat(remotePath).catch(() => null);
+      if (!stat) throw fileNotFoundError(a.relPath);
+      throw e;
+    }
+    return {
+      ...opened,
+      canonical_hash: null,
+      hash_algo: record.currentRemoteHash.length === 32 ? "md5" : "sha256",
+      filename,
+      mime_type: mimeFor(filename),
+    };
+  }
+
+  const stat = await statReadable(adapter, remotePath, a.relPath, nativeBytesError);
+  const opened = await open();
+  if (stat.hash) {
+    const canonicalHash = stat.hash.toLowerCase();
+    await backfillRemoteHash(db, record, canonicalHash, stat.remote_file_id);
+    return { ...opened, canonical_hash: canonicalHash, hash_algo: canonicalHash.length === 32 ? "md5" : "sha256", filename, mime_type: mimeFor(filename) };
+  }
+  // No hash from the stat: the canonical hash is the sha256 of the bytes,
+  // known only once they have all gone through.
+  async function* hashed(): AsyncIterable<Uint8Array> {
+    const h = createHash("sha256");
+    for await (const chunk of opened.body) {
+      h.update(chunk);
+      yield chunk;
+    }
+    await backfillRemoteHash(db, record, h.digest("hex"), stat.remote_file_id);
+  }
+  return { body: hashed(), size: opened.size, canonical_hash: null, hash_algo: "sha256", filename, mime_type: mimeFor(filename) };
+}
+
 export async function writeFileBytesRemote(
   db: DbClient,
   a: {

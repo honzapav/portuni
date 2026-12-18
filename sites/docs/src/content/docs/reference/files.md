@@ -84,7 +84,11 @@ A file of any size up to the limit `PORTUNI_MAX_FILE_BYTES` (default
 a resumable session in 8 MiB chunks, and a failed chunk is retried from
 where Drive says it stopped. In a team workspace the sync agent sends the
 file to the central server as a raw `application/octet-stream` body, and
-the server streams it on to Drive without holding the whole file. A file
+the server streams it on to Drive without holding the whole file. A pull
+goes the other way the same way: the server passes the bytes from Drive
+through as they arrive, and the sync agent writes them into a hidden
+temporary file in the mirror and moves it into place only once the whole
+file has arrived and checks out. A file
 over the limit is refused before anything is uploaded, with the error
 `FILE_TOO_LARGE` and its `size` and `limit` in bytes.
 :::

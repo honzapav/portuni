@@ -55,6 +55,9 @@ const fakeCentral: CentralClient = {
   async getFileRaw() {
     throw new Error("not implemented");
   },
+  async downloadFile() {
+    throw new Error("not implemented");
+  },
   async putFileRaw() {
     throw new Error("not implemented");
   },

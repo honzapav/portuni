@@ -1,7 +1,8 @@
+import { downloadFromRaw } from "./helpers/fake-central.js";
 import { describe, it, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm, mkdir, writeFile, readFile } from "node:fs/promises";
-import { join, posix } from "node:path";
+import { mkdtemp, rm, mkdir, writeFile, readFile, readdir, chmod, stat } from "node:fs/promises";
+import { dirname, join, posix } from "node:path";
 import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
 import type { CentralClient } from "../apps/server/domain/sync/central/client.js";
@@ -132,6 +133,10 @@ class FakeCentral implements CentralClient {
 
   invalidateSyncInfo(_nodeId: string): void {
     /* fake has no cache */
+  }
+
+  async downloadFile(nodeId: string, relPath: string, destPath: string | null) {
+    return downloadFromRaw(await this.getFileRaw(nodeId, relPath), destPath);
   }
 
   async getFileRaw(_nodeId: string, relPath: string) {
@@ -639,9 +644,31 @@ describe("push/pull via syncRunCentral", () => {
       () => pullFileCentral(c, { userId: "U1", nodeId: NODE_ID, entry }),
       /local changes/,
     );
-    // Force overwrites.
+    // The refused download leaves neither its temp file nor a changed copy.
+    assert.deepEqual(await readdir(dirname(r.local_path)), ["doc.md"]);
+    assert.equal(await readFile(r.local_path, "utf8"), "local edit");
+    // Force overwrites, and the replaced copy keeps its permissions.
+    await chmod(r.local_path, 0o750);
     await pullFileCentral(c, { userId: "U1", nodeId: NODE_ID, entry, force: true });
     assert.equal(await readFile(r.local_path, "utf8"), "remote v2");
+    assert.equal((await stat(r.local_path)).mode & 0o777, 0o750);
+  });
+
+  it("a pull whose download breaks halfway leaves the local copy and no temp file", async () => {
+    const c = new FakeCentral();
+    await setupMirror();
+    c.seedRemote("wip/doc.md", "remote v1");
+    const scan = await statusScanCentral(c, { userId: "U1", nodeId: NODE_ID });
+    const entry = scan.pull_candidates[0];
+    const r = await pullFileCentral(c, { userId: "U1", nodeId: NODE_ID, entry });
+    c.bytes.set(posix.join(NODE_ROOT, "wip/doc.md"), Buffer.from("remote v2"));
+    c.downloadFile = async (_n: string, _r: string, dest: string | null) => {
+      if (dest) await writeFile(dest, "remote");
+      throw new Error("connection reset");
+    };
+    await assert.rejects(() => pullFileCentral(c, { userId: "U1", nodeId: NODE_ID, entry }), /connection reset/);
+    assert.deepEqual(await readdir(dirname(r.local_path)), ["doc.md"]);
+    assert.equal(await readFile(r.local_path, "utf8"), "remote v1");
   });
 
   it("push conflict: remote moved after scan is caught, not clobbered", async () => {
