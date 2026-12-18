@@ -6,6 +6,7 @@
 // issues land (#318 adds them); for now it holds only what the storage layer
 // (store.ts) needs to type and cap event payloads.
 
+import type { RunnerCapabilitiesInfo } from "../../shared/api-types.js";
 import type { ModelDescriptionCode } from "../../shared/chat-event-codes.js";
 import type { CanonicalEvent, QuestionDecision } from "../../shared/session-events.js";
 
@@ -93,6 +94,10 @@ export interface RunnerDefaultsInput {
   instanceDefaults: { model?: string; effort?: EffortLevel } | null;
 }
 
+// What an instance of the runner offers without running a turn (GET
+// /runners/:runner/capabilities); the wire shape is the shared one.
+export type RunnerCapabilities = RunnerCapabilitiesInfo;
+
 export interface RunStart {
   sessionId: string;
   runId: string;
@@ -179,4 +184,8 @@ export interface RunnerAdapter {
   // models(), this may start the runner once to ask for its list: the
   // account's default model is known only to the runner itself.
   defaults?(input: RunnerDefaultsInput): Promise<RunnerDefaults>;
+  // The instance's slash commands, skills, account and plan limits, read
+  // without a model turn (it may start the runner to ask). A runner without
+  // it offers no commands.
+  capabilities?(input: { instanceEnv: Readonly<Record<string, string>> }): Promise<RunnerCapabilities>;
 }

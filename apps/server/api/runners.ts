@@ -4,6 +4,7 @@
 //   GET    /runners                          read   -> detected adapters + availability
 //   GET    /runners/:runner/models            read   -> the picker's list (#376)
 //   GET    /runners/:runner/defaults          read   -> default model/effort and their source
+//   GET    /runners/:runner/capabilities      read   -> slash commands, skills, account, plan limits
 //   GET    /runners/instances                read   -> provider instances (no env values)
 //   POST   /runners/instances                write  -> create an instance
 //   PATCH  /runners/instances/:id            write  -> update (partial; empty env value = unchanged)
@@ -35,7 +36,7 @@ import {
   setOrgDefault,
   updateInstance,
 } from "../domain/runner/instances.js";
-import type { LocalHostInfo, RunnerDefaultsInfo, RunnerInfo, RunnerInstanceSummary } from "../shared/api-types.js";
+import type { LocalHostInfo, RunnerCapabilitiesInfo, RunnerDefaultsInfo, RunnerInfo, RunnerInstanceSummary } from "../shared/api-types.js";
 
 function respondInstanceError(res: ServerResponse, ctx: string, err: unknown): void {
   if (err instanceof InstanceEnvKeyRefusedError || err instanceof InstanceDefaultsKeyRefusedError) {
@@ -124,6 +125,29 @@ export async function handleGetRunnerDefaults(
     respondJson(res, 200, { defaults });
   } catch (err) {
     respondError(res, `${req.method} /runners/${runnerId}/defaults`, err);
+  }
+}
+
+// GET /runners/:runner/capabilities?instance=<id>: the composer's / menu
+// for a thread on that instance -- the runner's commands and skills, the
+// account and its plan limits, read without a model turn. Device-local like
+// the rest of /runners*: the runner and its login are this device's. A
+// runner without the method offers no commands.
+export async function handleGetRunnerCapabilities(
+  req: IncomingMessage,
+  res: ServerResponse,
+  runnerId: string,
+  url: URL,
+): Promise<void> {
+  try {
+    const adapter = runnerOr404(res, runnerId);
+    if (!adapter) return;
+    const capabilities: RunnerCapabilitiesInfo = adapter.capabilities
+      ? await adapter.capabilities({ instanceEnv: await instanceEnvOf(url.searchParams.get("instance") || null) })
+      : { commands: [], account: null, limits: null, probed_at: null };
+    respondJson(res, 200, { capabilities });
+  } catch (err) {
+    respondError(res, `${req.method} /runners/${runnerId}/capabilities`, err);
   }
 }
 

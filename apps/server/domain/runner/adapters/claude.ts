@@ -40,6 +40,7 @@ import {
   claudeEffortIsLearnable,
   resolveClaudeDefaults,
 } from "../claude-defaults.js";
+import { capabilityAccount, capabilityCommands, capabilityLimits, type ClaudeInitCommands } from "../claude-capabilities.js";
 import { EFFORT_LEVELS, RunEndedError } from "../types.js";
 import type {
   CanonicalEvent,
@@ -50,6 +51,7 @@ import type {
   RunStart,
   RunnerAdapter,
   RunnerAvailability,
+  RunnerCapabilities,
   RunnerDefaults,
   RunnerDefaultsInput,
   RunnerModel,
@@ -127,6 +129,9 @@ export interface CreateClaudeAdapterDeps {
   // How long defaults() waits for the runner's list before answering
   // without it.
   modelsProbeTimeoutMs?: number;
+  // How long capabilities() serves an account's answer before probing
+  // again; tests inject it.
+  capabilitiesTtlMs?: number;
   // Working directory for detect()'s `claude --version` / `auth status`;
   // defaults to `detectCwd()`. Tests inject it.
   detectCwd?: () => string;
@@ -145,6 +150,9 @@ function detectCwd(): string {
 }
 
 const DEFAULT_MODELS_PROBE_TIMEOUT_MS = 20_000;
+// How long an account's capabilities answer is served before the next read
+// probes again (the read still answers at once, with the older list).
+const DEFAULT_CAPABILITIES_TTL_MS = 10 * 60_000;
 
 async function readSettingsFile(path: string): Promise<ClaudeUserSettings | null> {
   try {
@@ -869,6 +877,48 @@ function isSyntheticErrorMessage(msg: Extract<SDKMessage, { type: "assistant" }>
   return (msg.message as { model?: unknown }).model === "<synthetic>";
 }
 
+// The output of the runner's own slash command (/context, /usage, /compact,
+// a failed or unknown command's notice): an assistant frame the CLI writes
+// itself, with no model call. CLI 2.1.281 marks the frame
+// (`local_command_source`), names the command (`local_command_run`) and,
+// when it did not succeed, says why (`local_command_outcome.kind`:
+// failed, unknown, unavailable_headless, restart_required); none of the
+// three is in the SDK's types, so all are read defensively. A CLI without
+// them still marks the frame `model: "<synthetic>"` with no `error`; that
+// frame is command output only after a slash message was sent
+// (`lastSlash`), otherwise it stays dropped like every synthetic frame.
+function localCommandOutput(
+  msg: Extract<SDKMessage, { type: "assistant" }>,
+  lastSlash: string | null,
+): { name: string; args?: string; failed?: boolean } | null {
+  const fields = msg as { local_command_run?: unknown; local_command_source?: unknown; local_command_outcome?: unknown };
+  const run = fields.local_command_run;
+  const ran = run !== null && typeof run === "object" ? (run as { command?: unknown; args?: unknown }) : null;
+  const marked = typeof ran?.command === "string" || fields.local_command_source !== undefined;
+  if (!marked) {
+    const error = (msg as { error?: unknown }).error;
+    if (typeof error === "string" && error !== "") return null;
+    if ((msg.message as { model?: unknown }).model !== "<synthetic>" || lastSlash === null) return null;
+    return { name: lastSlash };
+  }
+  const outcome = fields.local_command_outcome;
+  const failed =
+    outcome !== null && typeof outcome === "object" && typeof (outcome as { kind?: unknown }).kind === "string";
+  const name = typeof ran?.command === "string" ? ran.command : (lastSlash ?? "");
+  return {
+    name,
+    ...(typeof ran?.args === "string" && ran.args.trim() !== "" ? { args: ran.args } : {}),
+    ...(failed ? { failed: true } : {}),
+  };
+}
+
+// The command a message starts with, without the slash; null for a message
+// that is no slash command.
+function slashCommandName(text: string): string | null {
+  const match = /^\/([^\s/]+)/.exec(text.trimStart());
+  return match ? match[1] : null;
+}
+
 async function translateAssistantMessage(
   msg: Extract<SDKMessage, { type: "assistant" }>,
   state: RunTranslationState,
@@ -1112,6 +1162,114 @@ export function createClaudeAdapter(deps: CreateClaudeAdapterDeps = {}): RunnerA
     return resolveClaudeDefaults(await defaultsInput(input));
   }
 
+  // An instance's commands, skills, account and plan limits, without a
+  // model turn: a query with the user's settings (their own commands and
+  // skills), no MCP server (strict, claude.ai connectors off), no hook, no
+  // tool and no session file, asked for its initialize answer; then the
+  // local /clear, which runs no model call (CLI 2.1.281: num_turns 0, no
+  // API time) but opens a turn whose init frame says which commands are
+  // skills and which are terminal-bound; then the usage call, which is
+  // experimental and may fail on its own without costing the commands.
+  // Kept per account; a stale answer is served while a fresh one is read.
+  const capabilitiesTtlMs = deps.capabilitiesTtlMs ?? DEFAULT_CAPABILITIES_TTL_MS;
+  const accountCapabilities = new Map<string, { value: RunnerCapabilities; at: number }>();
+  const capabilityProbes = new Map<string, Promise<RunnerCapabilities>>();
+
+  function probeCapabilities(env: Readonly<Record<string, string>>): Promise<RunnerCapabilities> {
+    const key = accountKey(env);
+    const running = capabilityProbes.get(key);
+    if (running) return running;
+    const probe = (async (): Promise<RunnerCapabilities> => {
+      const prompt = createPushQueue<SDKUserMessage>();
+      const stop = new AbortController();
+      const within = <T>(p: Promise<T>): Promise<T | null> =>
+        Promise.race([p, sleep(modelsProbeTimeoutMs, stop.signal).then(() => null)]);
+      let q: Query | null = null;
+      try {
+        const executable = await resolveExecutable();
+        q = query({
+          prompt,
+          options: {
+            cwd: process.env.HOME ?? process.cwd(),
+            ...(executable !== null ? { pathToClaudeCodeExecutable: executable } : {}),
+            settingSources: ["user"],
+            settings: { disableAllHooks: true },
+            mcpServers: {},
+            strictMcpConfig: true,
+            allowedTools: [],
+            persistSession: false,
+            env: { ...buildEnv(env), ENABLE_CLAUDEAI_MCP_SERVERS: "false" },
+          },
+        });
+        const started = q;
+        // Read to the end, never left early: ending the iteration would end
+        // the query before the usage call below.
+        let settleInit: (init: ClaudeInitCommands | null) => void = () => undefined;
+        const initFrame = new Promise<ClaudeInitCommands | null>((resolve) => {
+          settleInit = resolve;
+        });
+        void (async () => {
+          try {
+            for await (const msg of started) {
+              if (msg.type === "system" && msg.subtype === "init") settleInit(msg);
+              else if (msg.type === "result") settleInit(null);
+            }
+          } catch {
+            // A failed stream just has no init frame.
+          }
+          settleInit(null);
+        })();
+        const initialized = await within(Promise.resolve().then(() => started.initializationResult()));
+        if (initialized === null) throw new Error("the runner did not answer its initialize request in time");
+        prompt.push(userMessage("/clear", randomUUID()));
+        const init = await within(initFrame);
+        let limits: RunnerCapabilities["limits"] = null;
+        try {
+          limits = capabilityLimits(
+            await within(
+              Promise.resolve().then(() =>
+                started.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true }),
+              ),
+            ),
+          );
+        } catch {
+          // No limits; the commands stand.
+        }
+        const value: RunnerCapabilities = {
+          commands: capabilityCommands(Array.isArray(initialized.commands) ? initialized.commands : [], init),
+          account: capabilityAccount(initialized.account),
+          limits,
+          probed_at: new Date(now()).toISOString(),
+        };
+        accountCapabilities.set(key, { value, at: now() });
+        return value;
+      } finally {
+        stop.abort();
+        prompt.end();
+        q?.close();
+        capabilityProbes.delete(key);
+      }
+    })();
+    capabilityProbes.set(key, probe);
+    return probe;
+  }
+
+  async function capabilities(input: { instanceEnv: Readonly<Record<string, string>> }): Promise<RunnerCapabilities> {
+    const cached = accountCapabilities.get(accountKey(input.instanceEnv));
+    if (cached && now() - cached.at < capabilitiesTtlMs) return cached.value;
+    const probe = probeCapabilities(input.instanceEnv);
+    if (cached) {
+      void probe.catch(() => undefined);
+      return cached.value;
+    }
+    try {
+      return await probe;
+    } catch {
+      // Nothing to offer yet; the next read probes again.
+      return { commands: [], account: null, limits: null, probed_at: null };
+    }
+  }
+
   async function runExec(executable: string, args: string[]): Promise<{ ok: boolean; stdout: string }> {
     return new Promise((resolve) => {
       exec(executable, args, { timeout: DETECT_TIMEOUT_MS, cwd: execCwd() }, (err, stdout, stderr) => {
@@ -1164,8 +1322,11 @@ export function createClaudeAdapter(deps: CreateClaudeAdapterDeps = {}): RunnerA
     // Learning the organization's effort (below) stops for good on a
     // slash command: /effort, /model or a skill sets the turn's level.
     let learningStopped = false;
+    // The command of the latest message sent, when it was a slash command.
+    let pendingSlash: string | null = null;
     const pushPrompt = (text: string): void => {
       if (text.trimStart().startsWith("/")) learningStopped = true;
+      pendingSlash = slashCommandName(text);
       const uuid = randomUUID();
       state.pendingSends.push(uuid);
       promptQueue.push(userMessage(text, uuid));
@@ -1564,6 +1725,17 @@ export function createClaudeAdapter(deps: CreateClaudeAdapterDeps = {}): RunnerA
         }
         return;
       }
+      if (msg.type === "assistant") {
+        const command = localCommandOutput(msg, pendingSlash);
+        if (command !== null) {
+          for (const block of Array.isArray(msg.message.content) ? msg.message.content : []) {
+            if (block.type === "text" && typeof block.text === "string" && block.text.trim() !== "") {
+              sink({ kind: "assistant_message", payload: { text: block.text, command } });
+            }
+          }
+          return;
+        }
+      }
       if (msg.type === "assistant" && isSyntheticErrorMessage(msg)) return;
       if (msg.type === "assistant") {
         checkTurnModel(msg.message.model);
@@ -1822,5 +1994,5 @@ export function createClaudeAdapter(deps: CreateClaudeAdapterDeps = {}): RunnerA
     return handle;
   }
 
-  return { id: "claude", detect, start, models, defaults };
+  return { id: "claude", detect, start, models, defaults, capabilities };
 }

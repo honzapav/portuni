@@ -544,7 +544,9 @@ which also deduplicates a replay against a frame that raced it.
   payloads.
 - **Rows, not events.** `deriveTranscriptRows(events, liveRunId)`
   (`lib/session-chat.ts`) turns the seq-ordered log into `TranscriptRow`s:
-  `prompt` and `answer` render at full weight (`Message`); every
+  `prompt` and `answer` render at full weight (`Message`); an
+  `assistant_message` with `command` is a `command_output` row instead
+  (see "The / menu"); every
   `reasoning`, `tool_call` and `file_change` between two answers of one run
   folds into one `activity` row; `question`, `compaction` (`Checkpoint`),
   `handoff` ("Summary saved") and `error` keep a small marker; a
@@ -766,6 +768,44 @@ whose row carries no runner reads "Žádný runner není přihlášený". A chan
 calls `patchSessionRunnerInstance` (`PATCH /sessions/:id`, central in a
 team workspace; 409 `SESSION_NOT_DRAFT` once promoted). The host is
 `hostDisplayName(session)`, a label, hidden when unknown.
+
+## The / menu
+
+A `/` at the start of the message opens a menu above the composer
+(`components/SlashCommandMenu.tsx`; the pure part is `lib/slash-menu.ts`,
+tested in `test/web-slash-menu.test.ts`). It stays open while the message
+is only a command name (`slashQuery`: no whitespace yet) and until Esc,
+which holds for that exact text. Groups, in order: **Portuni** (the
+header's thread actions under the header's own conditions,
+`portuniSlashActions`: Přejmenovat, Předat, Pokračovat v nové session,
+Uzavřít), **CLI commands** and **skills** (`kind` of each row of `GET
+/runners/:runner/capabilities`). Typing filters every group (a command's
+aliases count, so `/cost` finds `/usage`), a prefix of the name or label
+first, then a match inside it; an empty group is not shown, and a runner
+without commands shows only Portuni's. The highlight starts on the best
+match, a runner's command before Portuni's at the same rank
+(`initialSlashHighlight`): Portuni's group is listed first and Uzavřít
+deletes a draft, so a half-typed `/c` on the way to `/compact` never
+leaves Enter on it; a bare `/` starts on the first row. Up/Down move the
+highlight, Tab chooses, Enter chooses too except on a runner's command
+typed out in full, which it sends as it is (`slashEnterSends`), Esc
+closes; with nothing matching, Enter sends as usual. A CLI command or skill goes into the composer as
+`/<name> ` for its arguments and is sent as an ordinary message; a
+Portuni row clears the composer and runs its action. Esc with the menu
+open only closes the menu; it never stops a turn.
+
+The list is the window's `runnerCapabilities` resource
+(`lib/runner-resources.ts`), keyed by runner and instance like the models,
+and read the first time the menu opens in a chat (not on mount). When the
+menu opens on an answer older than `CAPABILITIES_REFRESH_MS` (10 min; one
+without a probe after `CAPABILITIES_RETRY_MS`, 1 min),
+`refreshRunnerCapabilities` reads it again and keeps the older list on
+screen until the new one arrives (`capabilitiesNeedRefresh`).
+
+An `assistant_message` with `payload.command` is a `command_output` row:
+a small system line ("Output of /context", in the danger colour when the
+command failed or did not run; without a name "Command output") over the
+text in a quiet box, never a reply bubble.
 
 ## No access echo
 

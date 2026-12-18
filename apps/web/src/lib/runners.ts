@@ -8,10 +8,16 @@
 
 import type { TFunction } from "i18next";
 import { jsonRequest } from "../api";
-import type { RunnerDefaultsInfo, RunnerInfo, RunnerInstanceSummary, RunnerModel } from "../../../server/shared/api-types";
+import type {
+  RunnerCapabilitiesInfo,
+  RunnerDefaultsInfo,
+  RunnerInfo,
+  RunnerInstanceSummary,
+  RunnerModel,
+} from "../../../server/shared/api-types";
 import { isPortuniEnvKey, isSecretShapedEnvKey } from "../../../server/shared/runner-env";
 
-export type { RunnerDefaultsInfo, RunnerInfo, RunnerInstanceSummary, RunnerModel };
+export type { RunnerCapabilitiesInfo, RunnerDefaultsInfo, RunnerInfo, RunnerInstanceSummary, RunnerModel };
 export { isPortuniEnvKey, isSecretShapedEnvKey };
 
 export async function listRunners(): Promise<RunnerInfo[]> {
@@ -47,6 +53,18 @@ export async function fetchRunnerDefaults(
     `/runners/${encodeURIComponent(runner)}/defaults${query ? `?${query}` : ""}`,
   );
   return res.defaults;
+}
+
+// The composer's / menu: the runner's commands and skills for the account
+// `instanceId` logs in to -- GET /runners/:runner/capabilities, answered
+// by the device without a model turn.
+export async function fetchRunnerCapabilities(runner: string, instanceId: string | null): Promise<RunnerCapabilitiesInfo> {
+  const query = instanceId ? `?${new URLSearchParams({ instance: instanceId }).toString()}` : "";
+  const res = await jsonRequest<{ capabilities: RunnerCapabilitiesInfo }>(
+    "GET",
+    `/runners/${encodeURIComponent(runner)}/capabilities${query}`,
+  );
+  return res.capabilities;
 }
 
 export async function listRunnerInstances(): Promise<RunnerInstanceSummary[]> {

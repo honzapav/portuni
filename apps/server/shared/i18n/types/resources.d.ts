@@ -175,6 +175,16 @@ export default interface Resources {
     "sample": {
       "message": "Thread with {{runnerName}}."
     },
+    "slash_menu": {
+      "empty": "No matching command",
+      "group": {
+        "command": "CLI commands",
+        "portuni": "Portuni",
+        "skill": "Skills"
+      },
+      "label": "Commands",
+      "loading": "Loading commands…"
+    },
     "streamdown": {
       "close": "Close",
       "copied": "Copied",
@@ -220,6 +230,10 @@ export default interface Resources {
       }
     },
     "transcript": {
+      "command_failed": "/{{name}} failed",
+      "command_failed_unnamed": "The command failed",
+      "command_output": "Output of /{{name}}",
+      "command_output_unnamed": "Command output",
       "compaction": "Context compacted",
       "interrupted": "Interrupted",
       "question": "Question: <title>{{title}}</title>",

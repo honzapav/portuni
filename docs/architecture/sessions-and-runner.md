@@ -692,6 +692,47 @@ human verification.
   answered carries the provider's own `description` and no code).
   `GET /runners/:runner/models?instance=` calls it with the instance's env.
   `FakeRunnerAdapter.models()` returns its constructor's `models` option.
+- **`capabilities()` reads commands without a model turn.** `GET
+  /runners/:runner/capabilities?instance=` (device-local, `read`; in
+  `router.ts`, `agent-router.ts`, `device-local-routes.json` and
+  `min-scopes.ts`) answers `{ commands, account, limits, probed_at }` for
+  the composer's / menu (`RunnerCapabilitiesInfo`, `shared/api-types.ts`).
+  A runner without the method answers an empty list with `probed_at:
+  null`. The Claude adapter's probe is one `query()` with the instance's
+  env plus `ENABLE_CLAUDEAI_MCP_SERVERS=false`, `settingSources: ["user"]`
+  (the user's own commands and skills), `settings: { disableAllHooks:
+  true }`, `mcpServers: {}`, `strictMcpConfig`, `allowedTools: []` and
+  `persistSession: false`. It asks `initializationResult()` (commands with
+  description and argument hint, account), then sends the local `/clear`:
+  the CLI runs it with no model call (CLI 2.1.281: `num_turns: 0`,
+  `duration_api_ms: 0`), and that turn's `system/init` frame is the only
+  place that says which commands are skills (`skills`) and which are bound
+  to the terminal (`terminal_slash_commands`, left out of the menu;
+  without the frame or the field the known set in
+  `claude-capabilities.ts` stands in). A command's `aliases` ride along.
+  Plan limits come from `usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET`
+  behind its own `try`, so a failure leaves `limits: null` and the
+  commands stand. Answers are kept per account (`CLAUDE_CONFIG_DIR`) for
+  10 minutes; a stale one is served at once while a new probe runs, a
+  failed probe answers an empty list and is retried on the next read.
+  Commands of a mirror's own `.claude/commands` are not in the list (the
+  probe runs in `$HOME`).
+- **A slash command's output is no reply.** The CLI answers `/context`,
+  `/usage`, `/compact` (and a notice for a command that failed or did not
+  run) with an `assistant` frame it writes itself: `model: "<synthetic>"`,
+  no `error`, and on CLI 2.1.281 `local_command_source`,
+  `local_command_run: { command, args }` and, when it did not succeed,
+  `local_command_outcome.kind` (`failed`, `unknown`,
+  `unavailable_headless`, `restart_required`); none of them is in the
+  SDK's types. The adapter emits that text as `assistant_message` with
+  `payload.command: { name, args?, failed? }` (`failed` for any outcome;
+  the name from `local_command_run`, else from the latest message when it
+  was a slash command, else empty). A CLI without those fields: a
+  synthetic frame without `error` counts when the latest message sent was
+  a slash command. Every other synthetic frame stays dropped (#500).
+  `capEventPayload` keeps the field; the handoff summary leaves command
+  output out of the agent's messages. Rows stored before the field render
+  as replies, unchanged.
 - **`defaults()` may start one probe.** `GET /runners/:runner/defaults
   ?instance=&model=` (device-local, `read`) answers what a thread without
   its own model or effort runs on, each value with its `source` and

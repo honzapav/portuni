@@ -497,6 +497,13 @@ describe("buildRunSummaryContent: preview vs. transcript", () => {
     assert.match(out, /Earlier messages left out to fit the 1 MB cap: 1/);
   });
 
+  it("a slash command's output is no agent message", () => {
+    const command = { kind: "assistant_message", payload: { text: "Total cost: $0", command: { name: "usage" } } };
+    const out = buildRunSummaryContent({ ...base, events: [user("/usage"), command, agent("Done.")] });
+    assert.equal(out.includes("Total cost"), false);
+    assert.match(out, /\*\*Agent:\*\* Done\./);
+  });
+
   it("the transcript in Czech", () => {
     const out = buildRunSummaryContent({ ...base, events: [user(multiLine)], messages: "transcript", locale: "cs" });
     assert.match(out, /^## Konverzace$/m);

@@ -45,7 +45,10 @@ export function capEventPayload(event: CanonicalEvent): CanonicalEvent {
   if (event.kind === "assistant_message") {
     return {
       kind: "assistant_message",
-      payload: { text: truncateUtf8(event.payload.text, MAX_ASSISTANT_TEXT_BYTES).text },
+      payload: {
+        text: truncateUtf8(event.payload.text, MAX_ASSISTANT_TEXT_BYTES).text,
+        ...(event.payload.command ? { command: event.payload.command } : {}),
+      },
     };
   }
   if (event.kind === "tool_call") {

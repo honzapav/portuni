@@ -13,6 +13,7 @@ import type { NodeType, EdgeRelation } from "./popp.js";
 import type { ModelDescriptionCode } from "./chat-event-codes.js";
 import type { GlobalScope } from "../auth/roles.js";
 import type { ErrorCode, ErrorParams } from "./error-codes.js";
+import type { RunEndReason } from "./session-events.js";
 
 // -- Graph (list) endpoint --------------------------------------------
 
@@ -652,9 +653,8 @@ export type SessionScopeRecord = {
 // device's content.db since #456), defined here (rather than only in
 // apps/server/domain/runner/store.ts, which re-exports them) so the web can
 // type the REST responses without importing server domain code. RunEndReason
-// duplicates domain/runner/types.ts's own union rather than importing it --
-// same "shared has no domain imports" precedent as SessionState above.
-export type RunEndReason = "completed" | "interrupted" | "suspended" | "error" | "limit" | "host_lost";
+// is the canonical event model's own (shared/session-events.ts).
+export type { RunEndReason };
 
 export type SessionRunRow = {
   id: string;
@@ -884,6 +884,43 @@ export type RunnerDefaultsInfo = {
     source: "instance" | "env" | "settings" | "managed" | "organization" | "model";
     detail: string | null;
   };
+};
+
+// GET /runners/:runner/capabilities -- what the runner instance offers
+// without running a turn: its slash commands and skills (terminal-bound
+// commands left out), the account it is logged in to and its plan limits.
+// Mirrors domain/runner/types.ts's RunnerCapabilities. A runner that cannot
+// tell answers an empty command list.
+export type RunnerCommandKind = "command" | "skill";
+export type RunnerCommandInfo = {
+  // Without the leading slash.
+  name: string;
+  description: string;
+  argument_hint: string;
+  kind: RunnerCommandKind;
+  // Other names that run the same command (/cost for /usage).
+  aliases?: string[];
+};
+export type RunnerLimitWindowInfo = {
+  // The provider's window id ("five_hour", "seven_day", ...), or "model:<label>"
+  // for a per-model weekly window.
+  id: string;
+  utilization: number | null;
+  resets_at: string | null;
+};
+export type RunnerCapabilitiesInfo = {
+  commands: RunnerCommandInfo[];
+  account: {
+    email: string | null;
+    organization: string | null;
+    subscription_type: string | null;
+    api_provider: string | null;
+  } | null;
+  // null when the limits could not be read; `available: false` when no plan
+  // limits apply to this login (an API key, a cloud provider).
+  limits: { available: boolean; windows: RunnerLimitWindowInfo[] } | null;
+  // When the runner answered (ISO 8601); null for a runner without a probe.
+  probed_at: string | null;
 };
 
 // GET/POST/PATCH /runners/instances -- provider instances (today's desktop

@@ -171,9 +171,29 @@ import {
   renamePersistentSession,
 } from "../api";
 import type { RunnerInstanceSummary, RunnerModel } from "../lib/runners";
-import { runnerDefaults, runnerInstancesResource, runnerModels, runnersResource } from "../lib/resources";
-import { runnerDefaultsKey, runnerModelsKey } from "../lib/runner-resources";
-import { useKeyedResource, useResource } from "../lib/use-resource";
+import {
+  refreshRunnerCapabilities,
+  runnerCapabilities,
+  runnerDefaults,
+  runnerInstancesResource,
+  runnerModels,
+  runnersResource,
+} from "../lib/resources";
+import { runnerCapabilitiesKey, runnerDefaultsKey, runnerModelsKey } from "../lib/runner-resources";
+import {
+  capabilitiesNeedRefresh,
+  initialSlashHighlight,
+  moveSlashHighlight,
+  portuniSlashActions,
+  slashInsertText,
+  slashMenuItems,
+  slashEnterSends,
+  slashQuery,
+  type SlashMenuItem,
+  type SlashPortuniAction,
+} from "../lib/slash-menu";
+import { SlashCommandMenu } from "./SlashCommandMenu";
+import { useKeyedResource, useKeyedResourceState, useResource } from "../lib/use-resource";
 
 const EMPTY_INSTANCES: RunnerInstanceSummary[] = [];
 const EMPTY_MODELS: RunnerModel[] = [];
@@ -326,6 +346,7 @@ export default function SessionChat({
         runnersResource.invalidate();
         runnerModels.invalidate();
         runnerDefaults.invalidate();
+        runnerCapabilities.invalidate();
       })
       .catch(() => undefined);
   }, [needsRunner, sessionId]);
@@ -345,6 +366,27 @@ export default function SessionChat({
   const ownModel = session?.model ?? null;
   const defaults =
     useKeyedResource(runnerDefaults, runnerDefaultsKey(runner ?? "claude", instanceId, ownModel))?.defaults ?? null;
+
+  // The / menu: open while the message is only a command name after a
+  // leading slash, until Esc (which holds for that exact text). The
+  // runner's list is read the first time the menu opens in this chat --
+  // once per window and account (lib/resources.ts) -- and again when it
+  // opens on an old answer.
+  const query = slashQuery(composerText);
+  const [slashDismissedAt, setSlashDismissedAt] = useState<string | null>(null);
+  const [slashWanted, setSlashWanted] = useState(false);
+  // Where an arrow key moved the highlight, for the list it moved it in.
+  const [slashMoved, setSlashMoved] = useState<{ list: string; index: number } | null>(null);
+  const slashOpen = query !== null && slashDismissedAt !== composerText;
+  const capabilitiesKey = runnerCapabilitiesKey(runner ?? "claude", instanceId);
+  const capabilitiesState = useKeyedResourceState(runnerCapabilities, slashWanted ? capabilitiesKey : null);
+  useEffect(() => {
+    if (!slashOpen) return;
+    setSlashWanted(true);
+    if (capabilitiesNeedRefresh(runnerCapabilities.peek(capabilitiesKey), Date.now())) {
+      void refreshRunnerCapabilities(capabilitiesKey);
+    }
+  }, [slashOpen, capabilitiesKey]);
 
   // Backfill + subscribe. Keyed on the thread id alone: state and waiting
   // come from the store's record now, so nothing in here reads a session
@@ -697,6 +739,52 @@ export default function SessionChat({
   // #498: a closed thread takes a message too -- it reopens on it.
   const composerDisabled = !threadAcceptsMessages(session.state) || isWaiting || elsewhere !== null;
 
+  // #498: Uzavřít asks nothing -- a closed thread reopens by writing into
+  // it. #506: a draft's Uzavřít deletes it.
+  const handleCloseThread = () => {
+    if (threadCloseAction(session.state) === "delete") deleteDraftSession(session.id);
+    else void runAction("close");
+  };
+
+  const portuniLabels: Record<SlashPortuniAction, string> = {
+    rename: t(($) => $.header.rename),
+    handoff: t(($) => $.header.hand_off),
+    continue: t(($) => $.header.continue),
+    close: t(($) => $.header.close),
+  };
+  const slashItems: SlashMenuItem[] =
+    slashOpen && !composerDisabled
+      ? slashMenuItems(
+          query ?? "",
+          actionPending !== null || renaming
+            ? []
+            : portuniSlashActions({ state: session.state, elsewhere: elsewhere !== null, handoffUnavailable }).map(
+                (action) => ({ action, label: portuniLabels[action] }),
+              ),
+          capabilitiesState.value?.commands ?? [],
+        )
+      : [];
+  const showSlashMenu = slashOpen && !composerDisabled;
+  // The highlight follows the best match until an arrow key moves it; a
+  // new query or a new list starts over.
+  const slashListKey = `${query ?? ""}\u0000${slashItems.map((i) => i.key).join(",")}`;
+  const highlighted =
+    slashMoved !== null && slashMoved.list === slashListKey ? slashMoved.index : initialSlashHighlight(query ?? "", slashItems);
+  const setSlashHighlight = (index: number) => setSlashMoved({ list: slashListKey, index });
+  // A runner's command goes into the composer for its arguments and is
+  // sent as an ordinary message; Portuni's own runs its header action.
+  const chooseSlashItem = (item: SlashMenuItem) => {
+    if (item.group !== "portuni") {
+      setComposerText(slashInsertText(item.command));
+      return;
+    }
+    setComposerText("");
+    if (item.action === "rename") startRename();
+    else if (item.action === "handoff") void handleHandoff();
+    else if (item.action === "continue") void handleContinue();
+    else handleCloseThread();
+  };
+
   return (
     <div className="flex h-full min-w-0 flex-col">
       <div className="flex min-h-[42px] items-center justify-between gap-3 border-b border-[var(--color-border)] px-4 py-1.5">
@@ -824,12 +912,7 @@ export default function SessionChat({
                 <>
                   <span aria-hidden className="mx-1 h-3.5 w-px bg-[var(--color-border)]" />
                   <HeaderIcon
-                    onClick={() => {
-                      // #498: Uzavřít asks nothing -- a closed thread
-                      // reopens by writing into it.
-                      if (threadCloseAction(session.state) === "delete") deleteDraftSession(session.id);
-                      else void runAction("close");
-                    }}
+                    onClick={handleCloseThread}
                     disabled={actionPending !== null}
                     title={actionPending === "close" ? t(($) => $.header.closing) : t(($) => $.header.close)}
                     className="hover:bg-[var(--color-danger-bg)] hover:text-[var(--color-danger)]"
@@ -931,6 +1014,16 @@ export default function SessionChat({
 
       <div className="border-t border-[var(--color-border)] py-3">
         <div className={THREAD_COLUMN}>
+        <div className="relative">
+        {showSlashMenu && (
+          <SlashCommandMenu
+            items={slashItems}
+            highlighted={highlighted}
+            loading={capabilitiesState.loading}
+            onChoose={chooseSlashItem}
+            onHighlight={setSlashHighlight}
+          />
+        )}
         <PromptInput
           onSubmit={(message) => void handlePromptSubmit(message)}
           className="[&_[data-slot=input-group]]:border-[var(--color-border-strong)] [&_[data-slot=input-group]]:bg-[var(--color-surface)] dark:[&_[data-slot=input-group]]:bg-[var(--color-surface)]"
@@ -944,6 +1037,25 @@ export default function SessionChat({
               // own stop button does -- a no-op when nothing is live, so
               // this is safe to fire regardless of runIsLive.
               onKeyDown={(e) => {
+                if (showSlashMenu) {
+                  if (e.key === "Escape") {
+                    e.preventDefault();
+                    setSlashDismissedAt(composerText);
+                    return;
+                  }
+                  if (slashItems.length > 0 && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+                    e.preventDefault();
+                    setSlashHighlight(moveSlashHighlight(highlighted, slashItems.length, e.key === "ArrowDown" ? 1 : -1));
+                    return;
+                  }
+                  const current = slashItems[Math.min(highlighted, slashItems.length - 1)];
+                  const enter = e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing;
+                  if (current && (e.key === "Tab" || (enter && !slashEnterSends(query ?? "", current)))) {
+                    e.preventDefault();
+                    chooseSlashItem(current);
+                    return;
+                  }
+                }
                 if (e.key === "Escape" && turnActive) {
                   e.preventDefault();
                   void runAction("interrupt");
@@ -1064,6 +1176,7 @@ export default function SessionChat({
           </PromptInputFooter>
         </PromptInput>
         </div>
+        </div>
       </div>
     </div>
   );
@@ -1132,6 +1245,30 @@ function TranscriptRowView({
             <MessageResponse>{row.text}</MessageResponse>
           </MessageContent>
         </Message>
+      );
+    case "command_output":
+      // The runner's own output, not the model's reply: a system line with
+      // the text in a quiet box under it.
+      return (
+        <div className="flex flex-col gap-1">
+          <SystemMarker>
+            <span style={row.failed ? { color: "var(--color-danger)" } : undefined}>
+              {row.name === ""
+                ? row.failed
+                  ? t(($) => $.transcript.command_failed_unnamed)
+                  : t(($) => $.transcript.command_output_unnamed)
+                : row.failed
+                  ? t(($) => $.transcript.command_failed, { name: row.name })
+                  : t(($) => $.transcript.command_output, { name: row.name })}
+            </span>
+          </SystemMarker>
+          <div
+            className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-[12px] text-[var(--color-text-muted)]"
+            translate="no"
+          >
+            <MessageResponse>{row.text}</MessageResponse>
+          </div>
+        </div>
       );
     case "activity":
       return <ActivityGroupRow row={row} onOpenFile={onOpenFile} open={activityOpen} onOpenChange={onActivityOpenChange} />;

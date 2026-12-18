@@ -1501,6 +1501,42 @@ describe("agent-router: sessions/tasks", () => {
     assert.equal(((await unknown.json()) as { code: string }).code, "UNKNOWN_RUNNER");
   });
 
+  it("GET /runners/:runner/capabilities answers from this device's runner and never asks central", async () => {
+    clearRegistryForTests();
+    registerAdapter(
+      Object.assign(new FakeRunnerAdapter({ script: [] }), {
+        async capabilities() {
+          return {
+            commands: [{ name: "usage", description: "", argument_hint: "", kind: "command" as const }],
+            account: null,
+            limits: null,
+            probed_at: "2026-12-18T00:00:00.000Z",
+          };
+        },
+      }),
+    );
+    const called: string[] = [];
+    const patched: string[] = [];
+    for (const name of Object.getOwnPropertyNames(Object.getPrototypeOf(fake))) {
+      const original: unknown = Reflect.get(fake, name);
+      if (name === "constructor" || typeof original !== "function") continue;
+      Reflect.set(fake, name, (...args: unknown[]) => {
+        called.push(name);
+        return Reflect.apply(original, fake, args);
+      });
+      patched.push(name);
+    }
+    try {
+      const res = await authFetch(`${base}/runners/fake/capabilities`);
+      assert.equal(res.status, 200);
+      const body = (await res.json()) as { capabilities: { commands: Array<{ name: string }> } };
+      assert.deepEqual(body.capabilities.commands.map((c) => c.name), ["usage"]);
+    } finally {
+      for (const name of patched) Reflect.deleteProperty(fake, name);
+    }
+    assert.deepEqual(called, [], "the route is device-local");
+  });
+
   it("GET /sessions/:id/events replays exactly what central holds", async () => {
     const start = await authFetch(`${base}/sessions`, {
       method: "POST",

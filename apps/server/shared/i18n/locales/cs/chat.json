@@ -209,6 +209,16 @@
   "sample": {
     "message": "Vlákno s {{runnerName}}."
   },
+  "slash_menu": {
+    "empty": "Žádný odpovídající příkaz",
+    "group": {
+      "command": "Příkazy CLI",
+      "portuni": "Portuni",
+      "skill": "Skilly"
+    },
+    "label": "Příkazy",
+    "loading": "Načítám příkazy…"
+  },
   "streamdown": {
     "close": "Zavřít",
     "copied": "Zkopírováno",
@@ -254,6 +264,10 @@
     }
   },
   "transcript": {
+    "command_failed": "/{{name}} selhal",
+    "command_failed_unnamed": "Příkaz selhal",
+    "command_output": "Výstup /{{name}}",
+    "command_output_unnamed": "Výstup příkazu",
     "compaction": "Komprese kontextu",
     "interrupted": "Přerušeno",
     "question": "Otázka: <title>{{title}}</title>",
