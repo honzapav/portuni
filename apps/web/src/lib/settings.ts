@@ -1,6 +1,6 @@
 // User settings persisted in localStorage: the Showtime integration flag,
-// the workspace's open-node set, the file tree's collapsed folders and the
-// Files tab's move plan.
+// the workspace's open-node set, the file tree's collapsed folders, the
+// Files tab's move plan and the chat activity's open state per thread.
 
 import { scopedKey } from "./workspace-storage";
 import { isPlanEmpty, type FilePlan } from "./file-plan";
@@ -159,5 +159,57 @@ export function saveFilePlan(nodeId: string, plan: FilePlan): void {
     else window.localStorage.setItem(key, JSON.stringify(all));
   } catch {
     // localStorage unavailable/full — the plan stays in-memory only.
+  }
+}
+
+// --- Chat activity open state per thread -------------------------------------
+//
+// Whether a thread's activity groups (and its streamed reasoning) are shown
+// open or closed: one value for the whole thread, so a click on any group's
+// header applies to every group, including ones a later turn adds. An entry
+// exists only once the user clicked; without one the activity is closed.
+// Stored as [threadId, open][] with the most recently set last, so the
+// oldest entries fall off at the cap (object key order is not insertion
+// order for integer-like keys). Workspace-scoped (#228).
+const ACTIVITY_OPEN_KEY = "chatActivityOpen";
+export const ACTIVITY_OPEN_CAP = 200;
+
+function readActivityOpen(raw: string | null): [string, boolean][] {
+  if (!raw) return [];
+  const parsed: unknown = JSON.parse(raw);
+  if (!Array.isArray(parsed)) return [];
+  return parsed.filter(
+    (e): e is [string, boolean] =>
+      Array.isArray(e) && e.length === 2 && typeof e[0] === "string" && typeof e[1] === "boolean",
+  );
+}
+
+export function loadActivityOpen(threadId: string): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const entry = readActivityOpen(window.localStorage.getItem(scopedKey(ACTIVITY_OPEN_KEY))).find(
+      ([id]) => id === threadId,
+    );
+    return entry ? entry[1] : false;
+  } catch {
+    return false;
+  }
+}
+
+export function saveActivityOpen(threadId: string, open: boolean): void {
+  if (typeof window === "undefined") return;
+  try {
+    const key = scopedKey(ACTIVITY_OPEN_KEY);
+    let entries: [string, boolean][];
+    try {
+      entries = readActivityOpen(window.localStorage.getItem(key));
+    } catch {
+      entries = [];
+    }
+    entries = entries.filter(([id]) => id !== threadId);
+    entries.push([threadId, open]);
+    window.localStorage.setItem(key, JSON.stringify(entries.slice(-ACTIVITY_OPEN_CAP)));
+  } catch {
+    // localStorage unavailable/full -- the state stays in-memory only.
   }
 }
