@@ -16,7 +16,10 @@
 // pulled via `npx ai-elements@latest add reasoning` (ai-elements@1.9.0).
 // Changed: `ReasoningContent` loads Streamdown's cjk/code/math/mermaid
 // plugins lazily (lib/streamdown-plugins.ts) instead of bundling all four
-// statically.
+// statically. With `open` given, the component is controlled and never
+// opens or closes itself when a stream starts or ends: those effects would
+// otherwise report the change through `onOpenChange` as if the user had
+// clicked.
 // The trigger's default texts and Streamdown's own labels come from the
 // `chat` catalog (#536).
 
@@ -91,6 +94,7 @@ export const Reasoning = memo(
     const resolvedDefaultOpen = defaultOpen ?? isStreaming;
     // Track if defaultOpen was explicitly set to false (to prevent auto-open)
     const isExplicitlyClosed = defaultOpen === false;
+    const isControlled = open !== undefined;
 
     const [isOpen, setIsOpen] = useControllableState<boolean>({
       defaultProp: resolvedDefaultOpen,
@@ -121,14 +125,15 @@ export const Reasoning = memo(
 
     // Auto-open when streaming starts (unless explicitly closed)
     useEffect(() => {
-      if (isStreaming && !isOpen && !isExplicitlyClosed) {
+      if (isStreaming && !isOpen && !isExplicitlyClosed && !isControlled) {
         setIsOpen(true);
       }
-    }, [isStreaming, isOpen, setIsOpen, isExplicitlyClosed]);
+    }, [isStreaming, isOpen, setIsOpen, isExplicitlyClosed, isControlled]);
 
     // Auto-close when streaming ends (once only, and only if it ever streamed)
     useEffect(() => {
       if (
+        !isControlled &&
         hasEverStreamedRef.current &&
         !isStreaming &&
         isOpen &&
@@ -141,7 +146,7 @@ export const Reasoning = memo(
 
         return () => clearTimeout(timer);
       }
-    }, [isStreaming, isOpen, setIsOpen, hasAutoClosed]);
+    }, [isStreaming, isOpen, setIsOpen, hasAutoClosed, isControlled]);
 
     const handleOpenChange = useCallback(
       (newOpen: boolean) => {
