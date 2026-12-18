@@ -40,6 +40,7 @@ import {
   threadCloseAction,
 } from "../lib/session-views";
 import { useLocalHost } from "../lib/use-local-host";
+import { loadActivityOpen, saveActivityOpen } from "../lib/settings";
 import type { SessionRunRow, SessionSummary } from "../types";
 import type { SessionStore } from "../lib/session-store";
 import { selectSession } from "../lib/session-selectors";
@@ -70,7 +71,6 @@ import {
   deltaBuffersAfter,
   createDeltaCoalescer,
   deriveTranscriptRows,
-  activityGroupView,
   activitySummary,
   workingPhase,
   runIsLiveFor,
@@ -249,6 +249,17 @@ export default function SessionChat({
   // #461: the label the events route answers with when the conversation is
   // on another machine -- null while it is here, or not known yet.
   const [transcriptHost, setTranscriptHost] = useState<string | null>(null);
+  // The thread's one activity open state (lib/settings.ts), seeded once per
+  // mount like the draft below: the caller keys this component on the
+  // session id.
+  const [activityOpen, setActivityOpenState] = useState(() => loadActivityOpen(sessionId));
+  const setActivityOpen = useCallback(
+    (open: boolean) => {
+      setActivityOpenState(open);
+      saveActivityOpen(sessionId, open);
+    },
+    [sessionId],
+  );
   // The composer's draft belongs to the session, not to this component --
   // see lib/session-drafts.ts. Seeded once per mount (the caller keys this
   // component on the session id, so a different session is a different
@@ -886,10 +897,16 @@ export default function SessionChat({
           ) : (
             <>
               {rows.map((row) => (
-                <TranscriptRowView key={row.key} row={row} onOpenFile={onOpenFile} />
+                <TranscriptRowView
+                  key={row.key}
+                  row={row}
+                  onOpenFile={onOpenFile}
+                  activityOpen={activityOpen}
+                  onActivityOpenChange={setActivityOpen}
+                />
               ))}
               {streamingReasoning && (
-                <Reasoning isStreaming defaultOpen>
+                <Reasoning isStreaming open={activityOpen} onOpenChange={setActivityOpen}>
                   <ReasoningTrigger />
                   <ReasoningContent translate="no">{streamingReasoning}</ReasoningContent>
                 </Reasoning>
@@ -1087,7 +1104,17 @@ function SystemMarker({ children }: { children: React.ReactNode }) {
 // Rule 1: the prompt and the answer are the only rows at full weight;
 // activity is one folded group per turn, bookkeeping is no row at all
 // (lib/session-chat.ts's deriveTranscriptRows decides).
-function TranscriptRowView({ row, onOpenFile }: { row: TranscriptRow; onOpenFile?: (relPath: string) => void }) {
+function TranscriptRowView({
+  row,
+  onOpenFile,
+  activityOpen,
+  onActivityOpenChange,
+}: {
+  row: TranscriptRow;
+  onOpenFile?: (relPath: string) => void;
+  activityOpen: boolean;
+  onActivityOpenChange: (open: boolean) => void;
+}) {
   const { t } = useTranslation("chat");
   switch (row.kind) {
     case "prompt":
@@ -1107,7 +1134,7 @@ function TranscriptRowView({ row, onOpenFile }: { row: TranscriptRow; onOpenFile
         </Message>
       );
     case "activity":
-      return <ActivityGroupRow row={row} onOpenFile={onOpenFile} />;
+      return <ActivityGroupRow row={row} onOpenFile={onOpenFile} open={activityOpen} onOpenChange={onActivityOpenChange} />;
     case "question":
       return (
         <SystemMarker>
@@ -1152,19 +1179,25 @@ function TranscriptRowView({ row, onOpenFile }: { row: TranscriptRow; onOpenFile
 }
 
 // One turn's activity: collapsed to its sentence, expanded to a
-// ChainOfThought with one Tool per call. The live group (the current
-// run's open one) starts expanded on the tool that is running; a
-// historical group starts collapsed. The header toggles both, per mount
-// (`activityGroupView`).
-function ActivityGroupRow({ row, onOpenFile }: { row: ActivityRow; onOpenFile?: (relPath: string) => void }) {
+// ChainOfThought with one Tool per call. Open or closed is the thread's,
+// not the group's: every group of the thread follows the one value, and a
+// live group stays closed on its shimmering header until the user opens it.
+function ActivityGroupRow({
+  row,
+  onOpenFile,
+  open,
+  onOpenChange,
+}: {
+  row: ActivityRow;
+  onOpenFile?: (relPath: string) => void;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
   const { t } = useTranslation("chat");
-  const [userOpen, setUserOpen] = useState<boolean | null>(null);
-  const running = row.live ? row.items.find((i) => i.kind === "tool" && i.call.status === "started") : undefined;
-  const view = activityGroupView(row.live, userOpen, running !== undefined);
   const summary = activitySummary(row.items, t);
   const headerText = summary.text || (row.live ? t(($) => $.activity.working) : t(($) => $.activity.fallback));
   return (
-    <ChainOfThought open={view.open} onOpenChange={setUserOpen} className="text-[12.5px]">
+    <ChainOfThought open={open} onOpenChange={onOpenChange} className="text-[12.5px]">
       <ChainOfThoughtHeader
         className="text-[12.5px]"
         style={summary.failed > 0 ? { color: "var(--color-danger)" } : undefined}
@@ -1172,11 +1205,9 @@ function ActivityGroupRow({ row, onOpenFile }: { row: ActivityRow; onOpenFile?: 
         {row.live ? <Shimmer duration={1.5}>{headerText}</Shimmer> : headerText}
       </ChainOfThoughtHeader>
       <ChainOfThoughtContent>
-        {view.runningOnly && running ? (
-          <ToolStep item={running} onOpenFile={onOpenFile} />
-        ) : (
-          row.items.map((item) => <ToolStep key={item.seq} item={item} onOpenFile={onOpenFile} />)
-        )}
+        {row.items.map((item) => (
+          <ToolStep key={item.seq} item={item} onOpenFile={onOpenFile} />
+        ))}
       </ChainOfThoughtContent>
     </ChainOfThought>
   );

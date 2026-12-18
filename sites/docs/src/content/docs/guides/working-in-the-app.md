@@ -327,8 +327,13 @@ Both assistant text and reasoning
 stream in from `delta` frames — a `channel: "text"` delta builds up
 towards the next `assistant_message` event, a `channel: "reasoning"` one
 towards the next `reasoning` event — and each buffer clears once its own
-matching event lands; the reasoning aside stays open while its deltas are
-still arriving and collapses once the batched event replaces it. A
+matching event lands. A turn's reasoning, tool calls and file changes
+fold into one activity group per turn, closed by default. Opening or
+closing any group's header does the same for every group of the thread,
+including the ones later turns add and the reasoning still streaming in;
+nothing opens or closes on its own, and the thread remembers the choice
+across switching threads or views and restarting the app. A closed live
+group still shows its animated summary, so you can see the agent at work. A
 question panel appears above the composer while
 `waiting_since` is set — option buttons for an approval, a text field for
 free-form input; an agent's question with a choice (AskUserQuestion) shows
