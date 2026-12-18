@@ -17,7 +17,6 @@
 //     the first file is pushed (adapter.put resolves parents server-side).
 
 import { mkdir, readFile, stat as fsStat, readdir, copyFile, rename, rm, chmod } from "node:fs/promises";
-import { randomUUID } from "node:crypto";
 import { dirname, join, basename } from "node:path";
 import { homedir } from "node:os";
 import type { CentralClient } from "./client.js";
@@ -61,6 +60,12 @@ import {
 } from "../remote-path.js";
 import { loadMirrorIgnore, type MirrorIgnore } from "../mirror-ignore.js";
 import { withPathLock } from "../path-lock.js";
+import {
+  downloadTempPath,
+  releaseDownloadTempPath,
+  sweepMirrorDownloadTempsOnce,
+  sweepStaleDownloadTemps,
+} from "./download-temp.js";
 import { mapWithConcurrency } from "../concurrency.js";
 import { md5Buffer, md5File, sha256Buffer, sha256File, statForCache } from "../hash.js";
 import type { NodeSyncInfo, SyncInfoFile } from "../sync-remote-api.js";
@@ -915,9 +920,11 @@ export async function pullFileCentral(
   // The bytes stream into a temp file beside the target and replace it in
   // one rename, so a file up to central's limit never sits in memory and a
   // half-finished download never shows as the file. The name starts with a
-  // dot, which the mirror ignore rules (and so the watcher) skip.
+  // dot, which the mirror ignore rules (and so the watcher) skip. Temp
+  // files a killed process left in this directory go first.
   await mkdir(dirname(localPath), { recursive: true });
-  const tmpPath = join(dirname(localPath), `.portuni-dl-${randomUUID()}.tmp`);
+  await sweepStaleDownloadTemps(dirname(localPath));
+  const tmpPath = downloadTempPath(dirname(localPath));
   try {
     const cur = await client.downloadFile(a.nodeId, relPath, tmpPath);
     // The download itself is proof the remote object exists; a record central
@@ -966,6 +973,7 @@ export async function pullFileCentral(
     return { file_id: a.entry.file_id, local_path: localPath, hash: cur.canonicalHash };
   } finally {
     await rm(tmpPath, { force: true });
+    releaseDownloadTempPath(tmpPath);
   }
 }
 
@@ -1323,6 +1331,8 @@ export async function syncRunCentral(
   // reuse it too, and pushes/adopts run through a bounded worker pool
   // instead of a strictly sequential per-file chain.
   const ctx = await loadNodeContext(client, a.userId, a.nodeId);
+  // Download temp files a killed pull left anywhere in the mirror.
+  if (ctx.mirrorRoot) await sweepMirrorDownloadTempsOnce(ctx.mirrorRoot);
   // Reconcile before reading. This is the step that used to hide behind
   // `fast: false`: a scan is a READ of what we know, and re-deriving what we
   // do not know is a separate job with its own cost and its own failure

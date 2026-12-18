@@ -88,7 +88,9 @@ the server streams it on to Drive without holding the whole file. A pull
 goes the other way the same way: the server passes the bytes from Drive
 through as they arrive, and the sync agent writes them into a hidden
 temporary file in the mirror and moves it into place only once the whole
-file has arrived and checks out. A file
+file has arrived and checks out. A temporary file left behind by a pull
+that was cut off (the app quit mid-download) is removed by the next sync
+of that node or the next pull into the same folder. A file
 over the limit is refused before anything is uploaded, with the error
 `FILE_TOO_LARGE` and its `size` and `limit` in bytes.
 :::

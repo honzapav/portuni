@@ -5,6 +5,7 @@ import { mkdtemp, rm, mkdir, writeFile, readFile, readdir, chmod, stat } from "n
 import { dirname, join, posix } from "node:path";
 import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
+import { spawnSync } from "node:child_process";
 import type { CentralClient } from "../apps/server/domain/sync/central/client.js";
 import { CentralHttpError } from "../apps/server/domain/sync/central/client.js";
 import {
@@ -669,6 +670,34 @@ describe("push/pull via syncRunCentral", () => {
     await assert.rejects(() => pullFileCentral(c, { userId: "U1", nodeId: NODE_ID, entry }), /connection reset/);
     assert.deepEqual(await readdir(dirname(r.local_path)), ["doc.md"]);
     assert.equal(await readFile(r.local_path, "utf8"), "remote v1");
+  });
+
+  it("a temp file a killed pull left beside the target is gone after the next pull", async () => {
+    const c = new FakeCentral();
+    await setupMirror();
+    c.seedRemote("wip/doc.md", "remote v1");
+    const scan = await statusScanCentral(c, { userId: "U1", nodeId: NODE_ID });
+    const entry = scan.pull_candidates[0];
+    const dir = join(mirrorRoot, "wip");
+    await mkdir(dir, { recursive: true });
+    // A pid whose process has exited, as a sidecar killed mid-download is.
+    const deadPid = spawnSync(process.execPath, ["-e", ""]).pid;
+    const leftover = `.portuni-dl-${deadPid}-0f8fad5b-d9cb-469f-a165-70867728950e.tmp`;
+    await writeFile(join(dir, leftover), "half of a large file");
+    await pullFileCentral(c, { userId: "U1", nodeId: NODE_ID, entry });
+    assert.deepEqual(await readdir(dir), ["doc.md"]);
+  });
+
+  it("a sync run removes a temp file a killed pull left in a folder nothing pulls into again", async () => {
+    const c = new FakeCentral();
+    await setupMirror();
+    const dir = join(mirrorRoot, "outputs", "gone");
+    await mkdir(dir, { recursive: true });
+    const deadPid = spawnSync(process.execPath, ["-e", ""]).pid;
+    const leftover = `.portuni-dl-${deadPid}-0f8fad5b-d9cb-469f-a165-70867728950e.tmp`;
+    await writeFile(join(dir, leftover), "half of a large file");
+    await syncRunCentral(c, { userId: "U1", nodeId: NODE_ID });
+    assert.deepEqual(await readdir(dir), []);
   });
 
   it("push conflict: remote moved after scan is caught, not clobbered", async () => {
