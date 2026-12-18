@@ -571,11 +571,19 @@ which also deduplicates a replay against a frame that raced it.
   title, the danger colour with the failed count when a call failed. The
   verb table (`TOOL_VERBS`) covers Claude's tool names; anything else shows
   as "N × <tool>". Expanded, one `ChainOfThoughtStep` per item with the
-  `Tool` card inside; a historical group starts collapsed; the live run's
-  trailing group (`live: true`) starts open on the tool that is running.
-  The header toggles both, per mount (`activityGroupView`): the first
-  click on a live group collapses it, the next expands it to every call,
-  and a click always wins over `live`. `live` needs a turn in flight (`turnInFlight`), not just the
+  `Tool` card inside. Open or closed is the **thread's**, not the
+  group's: `SessionChat` holds one value per thread and a click on any
+  group's header sets it for every group, the ones a later turn or the
+  live run adds included; nothing opens or closes on its own. Until the
+  first click the thread is closed, the live run's trailing group
+  (`live: true`) too, which still shows its shimmering summary header.
+  The value is stored only once clicked, under the workspace-scoped key
+  `chatActivityOpen` (`loadActivityOpen`/`saveActivityOpen` in
+  `lib/settings.ts`): `[threadId, open][]`, the most recently set last,
+  capped at `ACTIVITY_OPEN_CAP` (200) so the oldest drop off. It survives a
+  thread switch, a view switch and an app restart. A single call's own
+  input and output inside an open group still expand one at a time, per
+  mount. `live` needs a turn in flight (`turnInFlight`), not just the
   live run: after `turn_ended` (a Stop mid-tool or mid-reasoning
   included) the run is idle and no group looks live.
 - **The working row** (`WorkingRow`, `workingPhase`): while a turn is in
@@ -634,7 +642,10 @@ which also deduplicates a replay against a frame that raced it.
   `shiki/core` with a curated language list, because `@streamdown/code`
   pulls every shiki grammar into the bundle. Add a language there, not by
   swapping the plugin.
-- Reasoning uses the kit's `Reasoning` with `isStreaming`; a historical
+- Reasoning uses the kit's `Reasoning` with `isStreaming`; the streamed
+  block at the transcript end is controlled by the thread's activity
+  state (closed: its header only), and the kit's own open-on-stream-start
+  and close-on-stream-end are off whenever `open` is passed. A historical
   block passes its `duration_ms` as the kit's `duration` (seconds). The
   kit's default trigger text comes from `chat` `reasoning.*` ("Thinking…" /
   "Thought for N s" / "Thought for a few seconds" without a duration).
