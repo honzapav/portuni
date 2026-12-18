@@ -57,6 +57,16 @@ async function seedRepresentativeData(db: DbClient): Promise<{ userId: string; n
   await db.execute({
     sql: `INSERT INTO actors (id, type, name) VALUES ('01ACTOR0000000000000000001', 'person', 'Actor')`,
   });
+  // audit_log.audit_node_id is a generated column: the export carries it
+  // and the import must leave it for the target to compute.
+  await db.execute({
+    sql: "INSERT INTO audit_log (id, user_id, action, target_type, target_id, detail) VALUES (?, ?, 'delete', 'file', 'F1', ?)",
+    args: ["01AUDIT0000000000000000001", userId, JSON.stringify({ node_id: nodeId, path: "a.md" })],
+  });
+  await db.execute({
+    sql: "INSERT INTO audit_log (id, user_id, action, target_type, target_id, detail) VALUES (?, ?, 'create', 'node', ?, NULL)",
+    args: ["01AUDIT0000000000000000002", userId, nodeId],
+  });
   return { userId, nodeId };
 }
 
@@ -198,6 +208,58 @@ describe("db-export / db-import round trip (PGlite)", () => {
     assert.equal(result.tables.remote_routing, 2);
   });
 
+});
+
+async function freshLibsqlDb(): Promise<DbClient> {
+  const { createClient } = await import("@libsql/client");
+  const { createLibsqlDbClient } = await import("../apps/server/infra/db-libsql.js");
+  const db = createLibsqlDbClient(createClient({ url: ":memory:" }));
+  await ensureSchemaOn(db);
+  return db;
+}
+
+async function auditRows(db: DbClient): Promise<unknown[][]> {
+  const res = await db.execute("SELECT id, detail, audit_node_id FROM audit_log ORDER BY id");
+  return res.rows.map((r) => [r.id, r.detail, r.audit_node_id]);
+}
+
+describe("db-import: generated columns (audit_log.audit_node_id)", () => {
+  const expected = [
+    ["01AUDIT0000000000000000001", JSON.stringify({ node_id: "N0000000000000000000000001", path: "a.md" }), "N0000000000000000000000001"],
+    ["01AUDIT0000000000000000002", null, null],
+  ];
+  const engines: Array<[string, () => Promise<DbClient>]> = [
+    ["pglite", freshPgDb],
+    ["libsql", freshLibsqlDb],
+  ];
+  for (const [srcName, makeSrc] of engines) {
+    for (const [tgtName, makeTgt] of engines) {
+      it(`${srcName} -> ${tgtName}: audit rows import and the target recomputes audit_node_id`, async () => {
+        const src = await makeSrc();
+        await seedRepresentativeData(src);
+        const dir = await tmpOutDir();
+        await exportDb(src, dir);
+        const exported = JSON.parse(await readFile(join(dir, "audit_log.json"), "utf8")) as Array<Record<string, unknown>>;
+        assert.ok("audit_node_id" in exported[0], "the export carries the generated column");
+
+        const tgt = await makeTgt();
+        const result = await importDb(tgt, dir);
+        assert.equal(result.tables.audit_log, 2);
+        assert.deepEqual(await auditRows(tgt), expected);
+      });
+    }
+  }
+
+  it("a repeated import into the same target is refused, not half-applied", async () => {
+    const src = await freshPgDb();
+    await seedRepresentativeData(src);
+    const dir = await tmpOutDir();
+    await exportDb(src, dir);
+    const tgt = await freshPgDb();
+    await importDb(tgt, dir);
+    await assert.rejects(importDb(tgt, dir), /already has \d+ row\(s\)/);
+    assert.deepEqual(await auditRows(tgt), expected);
+  });
 });
 
 describe("db-import: missing/malformed export directory", () => {
