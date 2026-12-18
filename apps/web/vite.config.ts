@@ -65,6 +65,10 @@ const catalogHotReload: Plugin = {
 // unscoped REST writes; see apps/server/api/write-gate.ts.
 const WEBVIEW_PROXY_SECRET = (process.env.PORTUNI_WEBVIEW_PROXY_SECRET ?? "").trim();
 
+// The browser suite (apps/web/e2e) runs its own backend on a free port so it
+// never collides with a developer's backend on 4011.
+const BACKEND_PORT = Number(process.env.PORTUNI_DEV_BACKEND_PORT ?? 4011);
+
 export default defineConfig({
   plugins: [react(), tailwindcss(), warnMissingAuthToken, catalogHotReload],
   resolve: {
@@ -88,7 +92,7 @@ export default defineConfig({
     allowedHosts: ["portuni.test", "api.portuni.test", "localhost"],
     proxy: {
       "/api": {
-        target: "http://localhost:4011",
+        target: `http://localhost:${BACKEND_PORT}`,
         // The session live channel (#341, GET /sessions/ws) is a plain
         // WebSocket upgrade under this same /api prefix. Browsers cannot
         // set an Authorization header on a WS handshake at all, so the

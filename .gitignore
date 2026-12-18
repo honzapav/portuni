@@ -38,3 +38,8 @@ apps/desktop/sidecar-deps/
 .sandcastle/prompt.review.generated.md
 .sandcastle/claude-home/
 .worktrees/
+
+# Web browser suite (apps/web/e2e) output
+apps/web/e2e/screenshots/
+apps/web/e2e/test-results/
+apps/web/e2e/report/

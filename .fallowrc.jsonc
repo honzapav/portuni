@@ -10,7 +10,10 @@
     "apps/server/desktop.ts",
     // MCP stdio transport entry. Spawned by Claude Desktop's MCP client over
     // stdio; never imported.
-    "apps/server/mcp/stdio-entry.ts"
+    "apps/server/mcp/stdio-entry.ts",
+    // Backend of the web Playwright suite, started by its config as a
+    // webServer process; never imported.
+    "scripts/e2e/web-backend.ts"
   ],
 
   // Lint tooling, not app code: the Oxlint JS plugin that .oxlintrc.json

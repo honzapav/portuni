@@ -11,7 +11,33 @@ Read the [documentation](https://docs.portuni.com) first. Portuni is built on sp
 1. Fork the repo and create a branch
 2. Make your changes
 3. Run `npm run qa` to verify (lint + typecheck + tests + build)
-4. Open a pull request with a Conventional Commit title (see below)
+4. If you changed the web app or the server, run `npm run test:web` too (see below)
+5. Open a pull request with a Conventional Commit title (see below)
+
+## Browser tests (Playwright)
+
+`apps/web/e2e/` drives the web app in Chromium: Vite on a free port in front
+of a throwaway personal-workspace backend (`scripts/e2e/web-backend.ts`: a
+temporary graph db and workspace folder, seeded nodes and files, and the
+scripted fake runner instead of Claude). It never runs against Tauri, a real
+database or production; the team-workspace quit dialog is tested through a
+faked Tauri boundary (`apps/web/e2e/tauri-fake.ts`) and faked server answers.
+
+```bash
+npx --prefix apps/web playwright install chromium   # once
+npm run test:web
+```
+
+Each run writes named screenshots (1440x900, light theme, English) to
+`apps/web/e2e/screenshots/`. CI runs the suite as the `Web (Playwright)` job
+on every pull request that touches `apps/web/`, `apps/server/` or
+`scripts/e2e/`, and uploads the screenshots and the HTML report as the
+`web-e2e` artifact. A fix of a web bug comes with a test here that fails
+without it. Tests wait for a state in the DOM, never for a fixed time, and
+the suite runs without retries.
+
+On a machine Playwright has no Chromium for, point `PORTUNI_E2E_CHROMIUM` at
+a local Chromium binary.
 
 ## Commit messages: Conventional Commits
 
