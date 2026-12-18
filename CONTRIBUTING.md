@@ -29,12 +29,11 @@ npm run test:web
 ```
 
 Each run writes named screenshots (1440x900, light theme, English) to
-`apps/web/e2e/screenshots/`. CI runs the suite as the `Web (Playwright)` job
-on every pull request that touches `apps/web/`, `apps/server/` or
-`scripts/e2e/`, and uploads the screenshots and the HTML report as the
-`web-e2e` artifact. A fix of a web bug comes with a test here that fails
-without it. Tests wait for a state in the DOM, never for a fixed time, and
-the suite runs without retries.
+`apps/web/e2e/screenshots/`. CI does not run the suite yet (the job is
+pending in #717); run `npm run test:web` by hand before a pull request that
+touches `apps/web/`, `apps/server/` or `scripts/e2e/`. A fix of a web bug
+comes with a test here that fails without it. Tests wait for a state in the
+DOM, never for a fixed time, and the suite runs without retries.
 
 On a machine Playwright has no Chromium for, point `PORTUNI_E2E_CHROMIUM` at
 a local Chromium binary.
