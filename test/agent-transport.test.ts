@@ -59,6 +59,9 @@ const fakeCentral: CentralClient = {
       canonicalHash: "h1",
     };
   },
+  async downloadFile() {
+    throw new Error("not implemented");
+  },
   async putFileRaw() {
     throw new Error("not implemented");
   },

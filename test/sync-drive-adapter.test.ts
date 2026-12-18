@@ -423,7 +423,7 @@ describe("DriveAdapter Unicode normalization of names", () => {
       const idMatch = /\/files\/([^?]+)/.exec(u);
       const f = idMatch ? files.get(idMatch[1]) : undefined;
       if (!f) return new Response("{}", { status: 404 });
-      if (u.includes("alt=media")) return new Response("bytes", { status: 200 });
+      if (u.includes("alt=media")) return new Response("bytes", { status: 200, headers: { "content-length": "5" } });
       return new Response(JSON.stringify({ id: idMatch![1], ...f }), { status: 200 });
     });
   }
@@ -446,6 +446,25 @@ describe("DriveAdapter Unicode normalization of names", () => {
     assert.equal(ref.hash, "abc");
     assert.equal(ref.path, `resources/${NFC_NAME}`, "the ref carries the caller's path, not Drive's spelling");
     assert.equal((await adapter.get(`resources/${NFC_NAME}`)).toString(), "bytes");
+  });
+
+  it("getStream hands out the alt=media body as it arrives, with Drive's length", async () => {
+    const files = new Map<string, Record<string, unknown>>([
+      ["resId", { name: "resources", mimeType: "application/vnd.google-apps.folder", parent: "0AXy" }],
+      ["fileId", { name: "a.bin", mimeType: "application/octet-stream", parent: "resId" }],
+    ]);
+    const calls: string[] = [];
+    fakeDrive(files, calls);
+    const adapter = createDriveAdapter(remote, tokens);
+    const r = await adapter.getStream!("resources/a.bin");
+    const chunks: Buffer[] = [];
+    for await (const c of r.body) chunks.push(Buffer.from(c));
+    assert.equal(Buffer.concat(chunks).toString(), "bytes");
+    assert.equal(r.size, 5);
+    const media = calls.find((c) => c.includes("alt=media"));
+    assert.ok(media?.includes("/files/fileId?"));
+    assert.ok(media?.includes("supportsAllDrives=true"));
+    await assert.rejects(() => adapter.getStream!("resources/none.bin"), /not found/);
   });
 
   it("stat finds a file stored under the NFC form of an NFD path", async () => {

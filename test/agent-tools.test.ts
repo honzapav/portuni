@@ -1,3 +1,4 @@
+import { downloadFromRaw } from "./helpers/fake-central.js";
 import { describe, it, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, rm, mkdir, writeFile, readFile } from "node:fs/promises";
@@ -114,6 +115,10 @@ class FakeCentral implements CentralClient {
     const out = [];
     for (const rel of relPaths) out.push(await this.registerFile(nodeId, rel));
     return out;
+  }
+
+  async downloadFile(nodeId: string, relPath: string, destPath: string | null) {
+    return downloadFromRaw(await this.getFileRaw(nodeId, relPath), destPath);
   }
 
   async getFileRaw(_nodeId: string, relPath: string) {
