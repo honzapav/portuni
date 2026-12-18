@@ -1,5 +1,6 @@
 # Dependabot: jen bezpečnostní opravy, jeden PR za každou část repa.
 # Pravidelné aktualizace verzí jsou vypnuté (open-pull-requests-limit: 0).
+# cooldown: verze se navrhne až 7 dní po vydání; bezpečnostních aktualizací se netýká.
 # Jednotný standard pro všechna repa sledovaná službou asana-github-sync.
 version: 2
 updates:
@@ -8,6 +9,8 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 0
+    cooldown:
+      default-days: 7
     groups:
       bezpecnost:
         applies-to: security-updates
@@ -18,6 +21,8 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 0
+    cooldown:
+      default-days: 7
     groups:
       bezpecnost:
         applies-to: security-updates
@@ -28,6 +33,8 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 0
+    cooldown:
+      default-days: 7
     groups:
       bezpecnost:
         applies-to: security-updates
@@ -38,6 +45,8 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 0
+    cooldown:
+      default-days: 7
     groups:
       bezpecnost:
         applies-to: security-updates
@@ -48,6 +57,8 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 0
+    cooldown:
+      default-days: 7
     groups:
       bezpecnost:
         applies-to: security-updates
@@ -58,6 +69,8 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 0
+    cooldown:
+      default-days: 7
     groups:
       bezpecnost:
         applies-to: security-updates
@@ -68,6 +81,8 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 0
+    cooldown:
+      default-days: 7
     groups:
       bezpecnost:
         applies-to: security-updates
