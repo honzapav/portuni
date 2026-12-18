@@ -18,6 +18,7 @@ import { join } from "node:path";
 import type { DbClient, DbRow, InValue } from "./db.js";
 import { TABLE_ORDER } from "./db-export.js";
 import { SOLO_USER } from "./schema.js";
+import { generatedColumnsSql } from "./sql.js";
 
 const IMPORT_BATCH = 500;
 const SELF_REFERENCING_FK: Readonly<Record<string, string>> = {
@@ -54,10 +55,20 @@ async function readTableRows(inDir: string, table: string): Promise<DbRow[]> {
   }
 }
 
+// The export is SELECT *, which carries generated columns
+// (audit_log.audit_node_id) on both engines; the target computes them from
+// its own DDL and refuses an explicit value. Read from the target, not the
+// export, so a column generated on one side only is still handled.
+async function generatedColumns(db: DbClient, table: string): Promise<Set<string>> {
+  const res = await db.execute({ sql: generatedColumnsSql(db.dialect), args: [table] });
+  return new Set(res.rows.map((r) => String(r.name)));
+}
+
 async function insertRows(db: DbClient, table: string, rows: DbRow[]): Promise<void> {
   if (rows.length === 0) return;
   const deferredColumn = SELF_REFERENCING_FK[table];
-  const allColumns = Object.keys(rows[0]);
+  const generated = await generatedColumns(db, table);
+  const allColumns = Object.keys(rows[0]).filter((c) => !generated.has(c));
   const insertColumns = deferredColumn ? allColumns.filter((c) => c !== deferredColumn) : allColumns;
   const placeholders = insertColumns.map(() => "?").join(", ");
   // `users` is the one table assertTargetEmpty tolerates a pre-existing row

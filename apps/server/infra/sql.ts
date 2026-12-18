@@ -67,6 +67,19 @@ export function columnExistsSql(dialect: DbDialect): string {
     : "SELECT name FROM pragma_table_info(?) WHERE name = ?";
 }
 
+// The generated columns of `table`, which reject an explicit value in an
+// INSERT on both engines (https://www.sqlite.org/gencol.html,
+// https://www.postgresql.org/docs/current/ddl-generated-columns.html).
+// SQLite: pragma_table_xinfo's `hidden` is 2 for VIRTUAL and 3 for STORED
+// generated columns (pragma_table_info omits them altogether). Postgres:
+// information_schema.columns.is_generated is 'ALWAYS' for a generated
+// column, 'NEVER' otherwise. Both project a single `name` column. Args: [table].
+export function generatedColumnsSql(dialect: DbDialect): string {
+  return dialect === "postgres"
+    ? "SELECT column_name AS name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = ? AND is_generated = 'ALWAYS'"
+    : "SELECT name FROM pragma_table_xinfo(?) WHERE hidden IN (2, 3)";
+}
+
 // A timestamp written by application code, in the shape every driver reads
 // back (database-and-dialects.md, "Timestamps"): "YYYY-MM-DD HH:MM:SS", UTC,
 // second precision, no zone suffix -- what SQLite's datetime('now') gives.
