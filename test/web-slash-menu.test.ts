@@ -113,6 +113,67 @@ describe("the highlighted row", () => {
     assert.equal(initialSlashHighlight("", all), 0);
   });
 
+  // What Enter does on the first keystroke, for every state the runner's
+  // list can be in: not there yet (loading, failed probe, a runner that
+  // cannot tell: `[]`) or there. Expected: a Portuni action that acts at
+  // once (handoff, continue, close) runs only when its name is typed in full (#706, the
+  // review of PR #729); otherwise Enter chooses the runner's command, a
+  // harmless row, or nothing (null: no highlight, Enter does nothing).
+  const RUNNING = [
+    { action: "rename" as const, label: "Rename" },
+    { action: "handoff" as const, label: "Hand off to another device" },
+    { action: "continue" as const, label: "Continue in a new thread" },
+    { action: "close" as const, label: "Close thread" },
+  ];
+  const RUNNING_CS = [
+    { action: "rename" as const, label: "Přejmenovat" },
+    { action: "continue" as const, label: "Pokračovat v nové session" },
+    { action: "close" as const, label: "Uzavřít" },
+  ];
+  const LOADED = [cmd("clear"), cmd("compact"), cmd("usage")];
+  const cases: { typed: string; portuni: typeof RUNNING | typeof DRAFT; commands: RunnerCommandInfo[]; key: string | null }[] = [
+    { typed: "c", portuni: DRAFT, commands: [], key: null },
+    { typed: "cl", portuni: DRAFT, commands: [], key: null },
+    { typed: "clos", portuni: DRAFT, commands: [], key: null },
+    { typed: "c", portuni: RUNNING, commands: [], key: null },
+    { typed: "co", portuni: RUNNING, commands: [], key: null },
+    { typed: "cont", portuni: RUNNING, commands: [], key: null },
+    { typed: "cl", portuni: RUNNING, commands: [], key: null },
+    { typed: "thread", portuni: RUNNING, commands: [], key: null },
+    { typed: "new", portuni: RUNNING, commands: [], key: null },
+    { typed: "e", portuni: RUNNING, commands: [], key: "portuni:rename" },
+    { typed: "h", portuni: RUNNING, commands: [], key: null },
+    { typed: "handoff", portuni: RUNNING, commands: [], key: "portuni:handoff" },
+    { typed: "hand", portuni: RUNNING, commands: [], key: null },
+    { typed: "close", portuni: DRAFT, commands: [], key: "portuni:close" },
+    { typed: "CLOSE", portuni: RUNNING, commands: [], key: "portuni:close" },
+    { typed: "continue", portuni: RUNNING, commands: [], key: "portuni:continue" },
+    { typed: "u", portuni: RUNNING_CS, commands: [], key: null },
+    { typed: "uzavřít", portuni: RUNNING_CS, commands: [], key: "portuni:close" },
+    { typed: "pokr", portuni: RUNNING_CS, commands: [], key: null },
+    { typed: "pokračovat", portuni: RUNNING_CS, commands: [], key: null },
+    { typed: "přejm", portuni: RUNNING_CS, commands: [], key: "portuni:rename" },
+    { typed: "c", portuni: DRAFT, commands: LOADED, key: "command:clear" },
+    { typed: "cl", portuni: DRAFT, commands: LOADED, key: "command:clear" },
+    { typed: "co", portuni: RUNNING, commands: LOADED, key: "command:compact" },
+    { typed: "clo", portuni: RUNNING, commands: LOADED, key: null },
+    { typed: "close", portuni: RUNNING, commands: LOADED, key: "portuni:close" },
+    { typed: "", portuni: RUNNING, commands: [], key: "portuni:rename" },
+    { typed: "", portuni: DRAFT.filter((p) => p.action === "close"), commands: [], key: null },
+  ];
+  for (const c of cases) {
+    it(`/${c.typed} with ${c.commands.length === 0 ? "no runner list" : "the runner's list"} (${c.portuni.map((p) => p.action).join(",")}) -> ${c.key ?? "nothing"}`, () => {
+      const items = slashMenuItems(c.typed, c.portuni, c.commands);
+      const index = initialSlashHighlight(c.typed, items);
+      assert.equal(index < 0 ? null : items[index].key, c.key);
+    });
+  }
+
+  it("from no highlight, Down goes to the first row and Up to the last", () => {
+    assert.equal(moveSlashHighlight(-1, 3, 1), 0);
+    assert.equal(moveSlashHighlight(-1, 3, -1), 2);
+  });
+
   it("Enter sends a command typed out in full, and chooses anything else", () => {
     const items = slashMenuItems("usage", PORTUNI, COMMANDS);
     assert.equal(slashEnterSends("usage", items[initialSlashHighlight("usage", items)]), true);

@@ -81,16 +81,44 @@ export function slashMenuItems(
   return items;
 }
 
-// The row highlighted when the list changes: the best match, a runner's
-// command before Portuni's at the same rank. Portuni's actions sit first
-// in the list and some end the thread (Uzavřít deletes a draft), so a
-// half-typed /c on the way to /compact must not leave Enter on one of them.
-// A bare slash highlights the first row (Přejmenovat, which only opens the
-// name for editing).
+// Portuni's actions that act on the thread at once: Předat hands it to
+// another device, Pokračovat closes it and starts a new one, Uzavřít
+// closes it (and deletes a draft). Přejmenovat only opens the name.
+const ACTS_AT_ONCE: ReadonlySet<SlashPortuniAction> = new Set(["handoff", "continue", "close"]);
+
+// Whether `query` names Portuni's action in full: its id, or its whole
+// label with the spaces left out (Uzavřít). Not a word of a longer label:
+// "Hand off ..." would make the half-typed /hand a full name. Case-
+// insensitive.
+function namesPortuniAction(query: string, item: { action: SlashPortuniAction; label: string }): boolean {
+  const q = query.toLowerCase();
+  return q === item.action || q === item.label.replace(/\s+/g, "").toLowerCase();
+}
+
+// Whether a row may carry the highlight before an arrow key or the mouse
+// put it there. A Portuni action that acts at once only when the query
+// names it in full: a half-typed /c may be on the way to a runner's command
+// whose list has not arrived (still loading, the probe failed, a runner
+// that cannot tell) or that the list does not have, and Enter there must
+// not end or hand off the thread.
+function highlightableByDefault(query: string, item: SlashMenuItem): boolean {
+  if (item.group !== "portuni" || !ACTS_AT_ONCE.has(item.action)) return true;
+  return namesPortuniAction(query, item);
+}
+
+// The row highlighted when the list changes, -1 for none: the best match
+// among the rows `highlightableByDefault` allows, a runner's command before
+// Portuni's at the same rank. A bare slash highlights the first such row
+// (Přejmenovat, which only opens the name for editing).
 export function initialSlashHighlight(query: string, items: readonly SlashMenuItem[]): number {
-  let best = 0;
-  if (query === "") return best;
+  let best = -1;
   items.forEach((item, index) => {
+    if (!highlightableByDefault(query, item)) return;
+    if (best === -1) {
+      best = index;
+      return;
+    }
+    if (query === "") return;
     const current = items[best];
     const better =
       item.rank < current.rank || (item.rank === current.rank && current.group === "portuni" && item.group !== "portuni");
@@ -111,9 +139,11 @@ export function slashInsertText(command: RunnerCommandInfo): string {
   return `/${command.name} `;
 }
 
-// The highlighted row after an arrow key, wrapping around.
+// The highlighted row after an arrow key, wrapping around; from no
+// highlight (-1), Down goes to the first row and Up to the last.
 export function moveSlashHighlight(index: number, count: number, step: 1 | -1): number {
   if (count === 0) return 0;
+  if (index < 0) return step === 1 ? 0 : count - 1;
   return (index + step + count) % count;
 }
 

@@ -1031,7 +1031,12 @@ export default function SessionChat({
           <PromptInputBody>
             <PromptInputTextarea
               value={composerText}
-              onChange={(e) => setComposerText(e.target.value)}
+              onChange={(e) => {
+                setComposerText(e.target.value);
+                // Typing starts the highlight over: a row an arrow key
+                // chose for an earlier query does not come back with it.
+                setSlashMoved(null);
+              }}
               disabled={composerDisabled || sending}
               // #378: Esc stops the current turn the same way the composer's
               // own stop button does -- a no-op when nothing is live, so
@@ -1048,8 +1053,15 @@ export default function SessionChat({
                     setSlashHighlight(moveSlashHighlight(highlighted, slashItems.length, e.key === "ArrowDown" ? 1 : -1));
                     return;
                   }
-                  const current = slashItems[Math.min(highlighted, slashItems.length - 1)];
                   const enter = e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing;
+                  // Rows but none highlighted (a half-typed name only a
+                  // Portuni action that ends the thread matches): Enter and
+                  // Tab do nothing until an arrow key or the mouse picks.
+                  if (slashItems.length > 0 && highlighted < 0 && (e.key === "Tab" || enter)) {
+                    e.preventDefault();
+                    return;
+                  }
+                  const current = slashItems[Math.min(highlighted, slashItems.length - 1)];
                   if (current && (e.key === "Tab" || (enter && !slashEnterSends(query ?? "", current)))) {
                     e.preventDefault();
                     chooseSlashItem(current);

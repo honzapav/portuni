@@ -784,12 +784,18 @@ aliases count, so `/cost` finds `/usage`), a prefix of the name or label
 first, then a match inside it; an empty group is not shown, and a runner
 without commands shows only Portuni's. The highlight starts on the best
 match, a runner's command before Portuni's at the same rank
-(`initialSlashHighlight`): Portuni's group is listed first and Uzavřít
-deletes a draft, so a half-typed `/c` on the way to `/compact` never
-leaves Enter on it; a bare `/` starts on the first row. Up/Down move the
-highlight, Tab chooses, Enter chooses too except on a runner's command
-typed out in full, which it sends as it is (`slashEnterSends`), Esc
-closes; with nothing matching, Enter sends as usual. A CLI command or skill goes into the composer as
+(`initialSlashHighlight`). A Portuni action that acts at once (Předat,
+Pokračovat, Uzavřít, which deletes a draft) gets it only when the query
+names it in full (its id, or its whole label without spaces), so a
+half-typed `/c` on the way to `/compact` never leaves Enter on it, also
+while the runner's list is loading, after a failed probe, or for a
+runner that cannot tell; with only such rows matching nothing is
+highlighted and Enter and Tab do nothing. A bare `/` starts on the first
+row that may carry it. Up/Down move the highlight (typing starts it
+over), Tab chooses, Enter
+chooses too except on a runner's command typed out in full, which it
+sends as it is (`slashEnterSends`), Esc closes; with nothing matching,
+Enter sends as usual. A CLI command or skill goes into the composer as
 `/<name> ` for its arguments and is sent as an ordinary message; a
 Portuni row clears the composer and runs its action. Esc with the menu
 open only closes the menu; it never stops a turn.
