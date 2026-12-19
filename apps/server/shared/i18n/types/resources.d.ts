@@ -1059,6 +1059,18 @@ export default interface Resources {
       "watcher_errors_nodes": "File watching reports {{count}} error in {{nodes}} nodes." | "File watching reports {{count}} errors in {{nodes}} nodes.",
       "watcher_errors_one_node": "File watching reports {{count}} error in 1 node." | "File watching reports {{count}} errors in 1 node."
     },
+    "sync_tip": {
+      "hash_local": "here {{hash}}",
+      "hash_remote": "remote {{hash}}",
+      "hash_synced": "synced {{hash}}",
+      "hashes": "Hashes: {{hashes}}",
+      "modified_here": "Last modified on this device: {{at}}",
+      "never_pushed": "Not uploaded to the remote yet",
+      "not_here": "Not on this device",
+      "pushed": "Last uploaded to the remote: {{at}}",
+      "pushed_by": "Last uploaded to the remote: {{at}} by {{name}}",
+      "state": "State: {{state}}"
+    },
     "tree": {
       "collapse": "Collapse",
       "expand": "Expand",

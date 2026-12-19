@@ -120,6 +120,11 @@ export type DetailFile = {
   // tree. Null when no local_path could be derived.
   relative_path: string | null;
   mime_type: string | null;
+  // When the file's bytes last reached the remote, and the display name of
+  // who pushed them. Null when never pushed, and always null in a personal
+  // workspace, which has no remote.
+  last_pushed_at: string | null;
+  last_pushed_by_name: string | null;
 };
 
 // A file present on disk in the node mirror but not yet registered in the
@@ -132,6 +137,8 @@ export type UntrackedFile = {
   filename: string;
   local_path: string;
   mime_type: string | null;
+  // ISO time of the on-disk mtime; null when the stat failed.
+  local_modified_at: string | null;
 };
 
 // Response of GET /nodes/:nodeId/file?path=<rel>.
@@ -209,6 +216,9 @@ export type SyncStatusFile = {
   local_path: string | null;
   remote_name: string | null;
   remote_path: string | null;
+  // ISO time of the on-disk copy's mtime on this device; null when the file
+  // is not on this device. Read from the stat the scan already does.
+  local_modified_at: string | null;
 };
 
 // A recent mirror-watcher failure to register/reconcile a file (#202): the

@@ -7,6 +7,7 @@ import type { DetailEdge, DetailEvent, NodeDetail } from "../../shared/api-types
 import { listUserMirrors, unregisterMirror } from "../sync/mirror-registry.js";
 import { getLocalMirror } from "../sync/local-db.js";
 import { deriveLocalPath, buildNodeRoot } from "../sync/remote-path.js";
+import { isLocalWorkspace } from "../../infra/server-config.js";
 import { classifyNodeVisibility, type GroupIdentityView } from "../../auth/node-access.js";
 
 export async function loadNodeDetail(
@@ -54,8 +55,10 @@ export async function loadNodeDetail(
         args: [nodeId],
       }),
       db.execute({
-        sql: `SELECT id, filename, status, remote_path, mime_type
-              FROM files WHERE node_id = ? ORDER BY created_at DESC`,
+        sql: `SELECT f.id, f.filename, f.status, f.remote_path, f.mime_type,
+                     f.last_pushed_at, u.name AS last_pushed_by_name
+              FROM files f LEFT JOIN users u ON u.id = f.last_pushed_by
+              WHERE f.node_id = ? ORDER BY f.created_at DESC`,
         args: [nodeId],
       }),
       // Show active and resolved events; resolved render de-emphasized in the
@@ -170,6 +173,9 @@ export async function loadNodeDetail(
     nodeSyncKey: row.sync_key,
   });
 
+  // A personal workspace has no remote; a push record on a row from before
+  // that rule is not something to show.
+  const localWorkspace = isLocalWorkspace();
   const files = fileRes.rows.map((f) => {
     const remotePath = (f.remote_path as string | null) ?? null;
     let derivedLocal: string | null = null;
@@ -191,6 +197,8 @@ export async function loadNodeDetail(
       local_path: derivedLocal,
       relative_path,
       mime_type: (f.mime_type as string | null) ?? null,
+      last_pushed_at: localWorkspace ? null : ((f.last_pushed_at as string | null) ?? null),
+      last_pushed_by_name: localWorkspace ? null : ((f.last_pushed_by_name as string | null) ?? null),
     };
   });
 

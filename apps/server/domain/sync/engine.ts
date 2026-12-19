@@ -637,6 +637,9 @@ export interface StatusFileEntry {
   local_hash: string | null;
   remote_hash: string | null;
   last_synced_hash: string | null;
+  // ISO time of the on-disk copy's mtime, taken from the stat the hash
+  // cache guard already does; null when the file is not on this device.
+  local_modified_at?: string | null;
   // Why the file cannot reach the remote as it stands (#662): set by the
   // status scan on a push candidate over PORTUNI_MAX_FILE_BYTES.
   error?: FileTooLargeInfo;
@@ -658,6 +661,8 @@ export interface NewLocalEntry {
   subpath: string | null;
   filename: string;
   hash: string;
+  // As StatusFileEntry.local_modified_at.
+  local_modified_at?: string | null;
   // As StatusFileEntry.error: an untracked file over the limit.
   error?: FileTooLargeInfo;
 }
@@ -723,16 +728,40 @@ export async function localHashFor(
   // file_state once per file.
   prefetchedState?: FileStateRow | null,
 ): Promise<string | null> {
+  return (await localFileFacts(path, fileId, remoteHashRef, prefetchedState))?.hash ?? null;
+}
+
+// The mtime alone, for a row the scan classifies without hashing it: one
+// stat, no content read. null when the file is not on disk.
+export async function diskModifiedAt(path: string | null): Promise<string | null> {
+  if (!path) return null;
+  try {
+    return new Date((await statForCache(path)).mtime).toISOString();
+  } catch {
+    return null;
+  }
+}
+
+// localHashFor plus the mtime of the same stat, so a status scan can report
+// when the file last changed without a second stat or any content read.
+// null when the file is not on disk.
+export async function localFileFacts(
+  path: string,
+  fileId: string,
+  remoteHashRef: string | null = null,
+  prefetchedState?: FileStateRow | null,
+): Promise<{ hash: string; modifiedAt: string } | null> {
   if (!(await fileExistsAt(path))) return null;
   const cached = prefetchedState !== undefined ? prefetchedState : await getFileState(fileId);
   const now = await statForCache(path);
+  const modifiedAt = new Date(now.mtime).toISOString();
   if (
     cached &&
     cached.cached_mtime === now.mtime &&
     cached.cached_size === now.size &&
     cached.cached_local_hash
   ) {
-    return cached.cached_local_hash;
+    return { hash: cached.cached_local_hash, modifiedAt };
   }
   // Pick algo based on what the backend reports for this file. If we already
   // have a remote hash (length 32 = md5, 64 = sha256), match it. Otherwise
@@ -755,7 +784,7 @@ export async function localHashFor(
     cached_ino: now.ino,
     cached_dev: now.dev,
   });
-  return h;
+  return { hash: h, modifiedAt };
 }
 
 // Local workspaces never reach this (isLocalWorkspace() short-circuits
@@ -867,7 +896,12 @@ async function scanRow(
     class: "clean",
   };
 
-  if (isNative) return { bucket: "native", entry: { ...base, class: "native" } };
+  if (isNative) {
+    return {
+      bucket: "native",
+      entry: { ...base, class: "native", local_modified_at: await diskModifiedAt(localPath) },
+    };
+  }
   // remotePath missing is a real data-integrity problem (every registered
   // row computes it, remote-routed or not -- see registerLocalFile);
   // remoteName alone missing is the normal "no remote configured yet" state
@@ -877,10 +911,12 @@ async function scanRow(
   const state = fileStates.get(fileId) ?? null;
   base.last_synced_hash = state?.last_synced_hash ?? null;
   const currentRemoteHash = (row.current_remote_hash as string | null) ?? null;
-  const localHash = localPath
-    ? await localHashFor(localPath, fileId, currentRemoteHash, state)
+  const facts = localPath
+    ? await localFileFacts(localPath, fileId, currentRemoteHash, state)
     : null;
+  const localHash = facts?.hash ?? null;
   base.local_hash = localHash;
+  base.local_modified_at = facts?.modifiedAt ?? null;
 
   // A local workspace never has a remote (#310) -- ignore remote_name even
   // on a legacy row from before that rule, and never touch the adapter.
@@ -1509,6 +1545,7 @@ async function walkMirror(
         if (!sub) continue;
         try {
           const h = await sha256File(p);
+          const st = await statForCache(p);
           out.new_local.push({
             node_id: nodeId,
             local_path: p,
@@ -1516,6 +1553,7 @@ async function walkMirror(
             subpath: sub.subpath,
             filename: sub.filename,
             hash: h,
+            local_modified_at: new Date(st.mtime).toISOString(),
           });
         } catch {
           /* unreadable */

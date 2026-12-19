@@ -2,9 +2,9 @@
 // registered in the `files` table. Used by the UI (sync-status `untracked`)
 // and the sync run (auto-adopt). Mirrors engine.ts walkMirror but skips
 // sha256 -- the hash is recomputed by storeFile at adopt time, and the UI
-// only needs paths.
+// only needs paths and mtimes (a stat, never a content read).
 
-import { readdir } from "node:fs/promises";
+import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { DbClient } from "../../infra/db.js";
 import { getMirrorPath } from "./mirror-registry.js";
@@ -23,6 +23,8 @@ export interface UntrackedLocalEntry {
   section: Section;
   subpath: string | null;
   filename: string;
+  // ISO mtime; null when the file vanished between readdir and stat.
+  local_modified_at: string | null;
 }
 
 export async function listUntrackedLocal(
@@ -88,12 +90,19 @@ async function walk(
       if (known.has(p.normalize("NFC"))) continue;
       const sub = subpathFromMirror(mirrorRoot, p);
       if (!sub) continue;
+      let modifiedAt: string | null = null;
+      try {
+        modifiedAt = (await stat(p)).mtime.toISOString();
+      } catch {
+        /* gone since readdir */
+      }
       out.push({
         node_id: nodeId,
         local_path: p,
         section: sub.section,
         subpath: sub.subpath,
         filename: sub.filename,
+        local_modified_at: modifiedAt,
       });
     }
   }
