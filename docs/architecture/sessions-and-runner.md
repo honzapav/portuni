@@ -740,6 +740,55 @@ human verification.
   `buffer`, `deferred`); empty rows are left out
   (`claude-capabilities.ts` `contextBreakdown`). `FakeRunnerAdapter` takes
   `contextUsage` and `capabilities` options (an `Error` is thrown).
+- **The thread's MCP server panel reads and acts on the device.**
+  `GET /sessions/:id/mcp` (`read`) and `POST /sessions/:id/mcp` (`write`,
+  owner-only at the `message` tier) are device-local in both workspaces,
+  in `router.ts`, `agent-router.ts`, `device-local-routes.json` and
+  `min-scopes.ts`: the live run, the runner profile and its sign-ins are
+  the device's, and central is asked only for the record (owner and host).
+  `SessionRuntime.sessionMcp` answers `SessionMcpInfo`
+  (`shared/api-types.ts`): with a live run, `RunHandle.mcpServers()`
+  (Claude: `Query.mcpServerStatus()`; the run's state wins over the
+  profile's, which has disagreed about `needs-auth` before); without one,
+  `RunnerAdapter.listMcpServers()` (Claude: `claude mcp list` with the
+  instance's env, which connects to every server, so the web reads it when
+  the panel opens and on "Check again", never on a timer); a thread whose
+  last run is on another host is `elsewhere` and every act on it is
+  refused with `MCP_RUN_ELSEWHERE`. Each row has its origin (`portuni`,
+  `profile`, `plugin`), status and `managed`: Portuni's own `portuni`
+  server and the inherited claude.ai connectors to this Portuni the
+  adapter switches off at init can be neither reconnected, toggled nor
+  signed in to (`MCP_SERVER_MANAGED`, and the Claude handle refuses them
+  itself). `reconnect`, `enable` and `disable` need a live run
+  (`NO_LIVE_RUN`) and apply to that run only (`Query.reconnectMcpServer`,
+  `Query.toggleMcpServer`); a refusal from the runner, or no answer in
+  time, is `MCP_ACTION_FAILED`, never a 500. A Portuni connector is
+  recognised by its URL as well as by the init-time switch-off, so it stays
+  managed when that switch-off did not land. `claude mcp list` runs in the
+  home directory like `detect()`; where the CLI does not trust that
+  folder, it starts no stdio server and the row is `unknown` ("Not
+  checked"). `login` starts `RunnerAdapter.loginMcpServer`
+  in the background and answers at once; `?part=login` reads the job
+  without asking the runner, `cancel_login` aborts it. A name must be one
+  the runner lists (the live run's, or the thread's last profile listing).
+  The Claude adapter runs `claude mcp login <name>` with the instance's env
+  in a pseudo-terminal from `script(1)`: without a terminal the CLI never
+  listens for the browser's OAuth callback and fails ("isn't an
+  interactive terminal"). macOS `script` takes the name as argv; the
+  util-linux one only takes a `/bin/sh` command string, so the name and
+  the executable go in `PORTUNI_MCP_SERVER` / `PORTUNI_CLAUDE_BIN`, which
+  that string only quotes. stdin stays open (at EOF the CLI gives up), the
+  job times out after 10 minutes, and its output (the authorization URL)
+  is read for the outcome in `claude-mcp.ts` `mcpLoginOutcome` and never
+  logged, kept or written to the transcript. A sign-in that succeeded
+  reconnects the server on the live run; a server still `needs_auth`
+  afterwards, or a claude.ai connector (whose sign-in finishes on
+  claude.ai for "the next time you start Claude Code"), is `new_session`,
+  and the panel offers Pokračovat v nové session. No act appends an event
+  or touches the record. `claude mcp list` has no machine-readable output;
+  `parseClaudeMcpList` reads its status phrases and leaves anything else
+  `unknown`. `FakeRunnerAdapter` takes `mcpServers`,
+  `reconnectKeepsNeedsAuth`, `profileMcpServers` and `login`.
 - **A slash command's output is no reply.** The CLI answers `/context`,
   `/usage`, `/compact` (and a notice for a command that failed or did not
   run) with an `assistant` frame it writes itself: `model: "<synthetic>"`,

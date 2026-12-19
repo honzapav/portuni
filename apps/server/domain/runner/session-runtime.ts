@@ -39,6 +39,11 @@ import type {
   SessionContextLimitsStatus,
   SessionContextPart,
   SessionEventRow,
+  SessionMcpAction,
+  SessionMcpInfo,
+  SessionMcpLoginInfo,
+  SessionMcpReconnect,
+  SessionMcpServerInfo,
 } from "../../shared/api-types.js";
 import { detectAll } from "./registry.js";
 import { getInstanceDefaults, getInstanceEnv, instanceClaudeConfigDir, listInstances, type InstanceDefaults } from "./instances.js";
@@ -58,6 +63,7 @@ import type {
   PermissionPolicy,
   QuestionDecision,
   RunHandle,
+  RunnerMcpServer,
   RunStart,
   RunnerAdapter,
 } from "./types.js";
@@ -81,6 +87,25 @@ export { SessionNotFoundError };
 // now. The REST, agent-router and live-channel layers answer 409 with
 // NO_LIVE_RUN (api/session-refusals.ts); the code comes from this type,
 // never from the message text.
+// A refusal of the thread's MCP server panel (POST /sessions/:id/mcp).
+export type SessionMcpErrorCode =
+  | "MCP_SERVER_NOT_FOUND"
+  | "MCP_SERVER_MANAGED"
+  | "MCP_LOGIN_RUNNING"
+  | "MCP_RUN_ELSEWHERE"
+  | "MCP_UNSUPPORTED"
+  | "MCP_ACTION_FAILED";
+export class SessionMcpError extends Error {
+  constructor(
+    readonly code: SessionMcpErrorCode,
+    message: string,
+    readonly params?: { host?: string; server?: string },
+  ) {
+    super(message);
+    this.name = "SessionMcpError";
+  }
+}
+
 export class NoLiveRunError extends Error {
   constructor(op: string, readonly sessionId: string) {
     super(`${op}: session ${sessionId} has no live run`);
@@ -403,6 +428,17 @@ export interface SessionRuntime {
   // `part` reads one half alone, so a slow limits probe never holds back
   // the breakdown; the other half answers its `skipped` status.
   sessionContext(sessionId: string, part?: SessionContextPart): Promise<SessionContextInfo | null>;
+  // The thread's MCP server panel: the live run's servers, or without one
+  // the runner profile's (which the runner checks by connecting to each),
+  // and the latest sign-in started from the thread. `part: "login"` reads
+  // the sign-in alone, without asking the runner anything. Reads only, no
+  // event, no change to the record. null when the session does not exist.
+  sessionMcp(sessionId: string, part?: "login"): Promise<SessionMcpInfo | null>;
+  // Acts on one server: reconnect, enable, disable (the live run only, for
+  // this run), or a sign-in started in the background (also without a
+  // live run) and its cancel. Answers the panel as it is after the act.
+  // Throws SessionNotFoundError, NoLiveRunError or SessionMcpError.
+  sessionMcpAction(sessionId: string, action: SessionMcpAction, server?: string): Promise<SessionMcpInfo>;
   // The session's currently open question, or null -- lets a caller (the
   // REST answer route) validate a request_id against the actually-pending
   // question before forwarding a decision to the adapter.
@@ -1841,6 +1877,181 @@ export function createSessionRuntime(deps: CreateSessionRuntimeDeps): SessionRun
     };
   }
 
+  // The latest sign-in per thread, kept for this process's lifetime so a
+  // panel opened later still shows how it ended. Nothing of the runner's
+  // sign-in output is kept.
+  const mcpLogins = new Map<string, { info: SessionMcpLoginInfo; abort: AbortController }>();
+  // The profile's servers the panel last listed per thread, the set a
+  // sign-in without a live run is checked against.
+  const mcpProfileListings = new Map<string, RunnerMcpServer[]>();
+
+  function mcpServerInfo(server: RunnerMcpServer): SessionMcpServerInfo {
+    return {
+      name: server.name,
+      origin: server.origin,
+      status: server.status,
+      error: server.error,
+      managed: server.managed,
+      can_login: !server.managed && (server.remote || server.status === "needs_auth"),
+    };
+  }
+
+  // Where the thread's runner is: its live run here, or the device its
+  // last run was on.
+  async function mcpPlace(session: SessionRow): Promise<{ live: LiveRun | undefined; host: string | null }> {
+    const live = liveRuns.get(session.id);
+    if (live) return { live, host: null };
+    const runHost = await runHostOf(session);
+    const elsewhere = runHost !== null && runHost !== localHostId();
+    return { live: undefined, host: elsewhere && runHost ? (resolveHostLabel(runHost) ?? runHost) : null };
+  }
+
+  async function mcpInstanceEnv(session: SessionRow): Promise<Readonly<Record<string, string>>> {
+    return session.instance_id ? ((await getInstanceEnv(session.instance_id)) ?? {}) : {};
+  }
+
+  async function sessionMcp(sessionId: string, part?: "login"): Promise<SessionMcpInfo | null> {
+    const session = await store.getSession(sessionId);
+    if (!session) return null;
+    const { live, host } = await mcpPlace(session);
+    const base = { session_id: session.id, login: mcpLogins.get(session.id)?.info ?? null, host };
+    if (part === "login") return { ...base, source: "skipped", servers: [] };
+    if (host !== null) return { ...base, source: "elsewhere", servers: [] };
+    if (live) {
+      if (!live.handle.mcpServers) return { ...base, source: "unsupported", servers: [] };
+      try {
+        const servers = await live.handle.mcpServers();
+        return { ...base, source: "live", servers: servers.map(mcpServerInfo) };
+      } catch {
+        if (liveRuns.get(session.id)) return { ...base, source: "failed", servers: [] };
+      }
+    }
+    const adapter = session.runner ? registry.getAdapter(session.runner) : null;
+    if (!adapter?.listMcpServers) return { ...base, source: "unsupported", servers: [] };
+    try {
+      const servers = await adapter.listMcpServers({ instanceEnv: await mcpInstanceEnv(session) });
+      mcpProfileListings.set(session.id, servers);
+      return { ...base, source: "profile", servers: servers.map(mcpServerInfo) };
+    } catch {
+      return { ...base, source: "failed", servers: [] };
+    }
+  }
+
+  // A server an action may name: one the runner lists now (the live run)
+  // or listed last for this thread (the profile), never Portuni's own.
+  function requireMcpServer(servers: readonly RunnerMcpServer[], name: string): RunnerMcpServer {
+    const server = name.startsWith("-") ? undefined : servers.find((s) => s.name === name);
+    if (!server) throw new SessionMcpError("MCP_SERVER_NOT_FOUND", `no MCP server named ${name}`, { server: name });
+    if (server.managed) {
+      throw new SessionMcpError("MCP_SERVER_MANAGED", `the MCP server ${name} is managed by Portuni`, { server: name });
+    }
+    return server;
+  }
+
+  async function sessionMcpAction(sessionId: string, action: SessionMcpAction, server?: string): Promise<SessionMcpInfo> {
+    const session = await store.getSession(sessionId);
+    if (!session) throw new SessionNotFoundError("sessionMcpAction", sessionId);
+    const { live, host } = await mcpPlace(session);
+    if (host !== null) {
+      throw new SessionMcpError("MCP_RUN_ELSEWHERE", `the thread's runner is on the device ${host}`, { host });
+    }
+    const answer = async (part?: "login"): Promise<SessionMcpInfo> => {
+      const info = await sessionMcp(sessionId, part);
+      if (!info) throw new SessionNotFoundError("sessionMcpAction", sessionId);
+      return info;
+    };
+
+    if (action === "cancel_login") {
+      const job = mcpLogins.get(sessionId);
+      if (job && job.info.state === "running") job.abort.abort();
+      return answer("login");
+    }
+    const name = server ?? "";
+
+    if (action === "login") {
+      const adapter = session.runner ? registry.getAdapter(session.runner) : null;
+      if (!adapter?.loginMcpServer) throw new SessionMcpError("MCP_UNSUPPORTED", "the runner has no MCP sign-in");
+      if (mcpLogins.get(sessionId)?.info.state === "running") {
+        throw new SessionMcpError("MCP_LOGIN_RUNNING", "a sign-in is already running for this thread");
+      }
+      const instanceEnv = await mcpInstanceEnv(session);
+      // A run that ended since the lookup leaves the profile's list.
+      let known = live?.handle.mcpServers ? await live.handle.mcpServers().catch(() => undefined) : undefined;
+      try {
+        known ??= mcpProfileListings.get(sessionId) ?? (await adapter.listMcpServers?.({ instanceEnv }));
+      } catch {
+        throw new SessionMcpError("MCP_ACTION_FAILED", "the runner did not list its MCP servers", { server: name });
+      }
+      requireMcpServer(known ?? [], name);
+      if (mcpLogins.get(sessionId)?.info.state === "running") {
+        throw new SessionMcpError("MCP_LOGIN_RUNNING", "a sign-in is already running for this thread");
+      }
+      const job = {
+        info: {
+          server: name,
+          state: "running",
+          error: null,
+          reconnect: null,
+          started_at: new Date().toISOString(),
+          finished_at: null,
+        } satisfies SessionMcpLoginInfo as SessionMcpLoginInfo,
+        abort: new AbortController(),
+      };
+      mcpLogins.set(sessionId, job);
+      const login = adapter.loginMcpServer.bind(adapter);
+      void (async () => {
+        const result = await login({ instanceEnv, name, signal: job.abort.signal }).catch(
+          () => ({ ok: false, error: "failed" }) as const,
+        );
+        let info: SessionMcpLoginInfo;
+        if (!result.ok) {
+          info = {
+            ...job.info,
+            state: result.error === "cancelled" ? "cancelled" : "failed",
+            error: result.error === "cancelled" ? null : result.error,
+          };
+        } else {
+          info = { ...job.info, state: "succeeded", reconnect: await reconnectAfterLogin(sessionId, name, result.next_start) };
+        }
+        mcpProfileListings.delete(sessionId);
+        job.info = { ...info, finished_at: new Date().toISOString() };
+      })();
+      return answer("login");
+    }
+
+    if (!live) throw new NoLiveRunError(`mcp ${action}`, sessionId);
+    if (!live.handle.mcpServers || !live.handle.setMcpServer) {
+      throw new SessionMcpError("MCP_UNSUPPORTED", "the runner cannot change its MCP servers");
+    }
+    try {
+      requireMcpServer(await live.handle.mcpServers(), name);
+      await live.handle.setMcpServer(name, action);
+    } catch (err) {
+      if (isRunEndedError(err)) throw new NoLiveRunError(`mcp ${action}`, sessionId);
+      if (err instanceof SessionMcpError) throw err;
+      // The runner's own refusal or a request it did not answer: the
+      // panel says so and the next read shows the server as it is.
+      throw new SessionMcpError("MCP_ACTION_FAILED", `the runner could not ${action} ${name}`, { server: name });
+    }
+    return answer();
+  }
+
+  // After a sign-in: the live run reconnects the server; a server that
+  // still needs a sign-in after that is one the running process does not
+  // take over, and a new session will.
+  async function reconnectAfterLogin(sessionId: string, name: string, nextStart: boolean): Promise<SessionMcpReconnect> {
+    if (nextStart) return "new_session";
+    const live = liveRuns.get(sessionId);
+    if (!live?.handle.setMcpServer || !live.handle.mcpServers) return "no_run";
+    try {
+      await live.handle.setMcpServer(name, "reconnect");
+      const after = (await live.handle.mcpServers()).find((s) => s.name === name);
+      return after?.status === "needs_auth" ? "new_session" : "reconnected";
+    } catch {
+      return "failed";
+    }
+  }
+
   function pendingQuestion(sessionId: string): QuestionPayload | null {
     return pendingQuestions.get(sessionId) ?? null;
   }
@@ -1909,6 +2120,8 @@ export function createSessionRuntime(deps: CreateSessionRuntimeDeps): SessionRun
     subscribe,
     sessionSignals,
     sessionContext,
+    sessionMcp,
+    sessionMcpAction,
     checkIdleRunsOnce,
   };
 }

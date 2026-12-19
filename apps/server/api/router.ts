@@ -126,6 +126,8 @@ import {
   handleGetSessionScope,
   handleGetSessionSignals,
   handleGetSessionContext,
+  handleGetSessionMcp,
+  handlePostSessionMcp,
   handleInterruptSession,
   handleListNodeSessions,
   handleListSessionEvents,
@@ -831,6 +833,15 @@ async function routeSessions(
   const contextMatch = pathname.match(/^\/sessions\/([^/]+)\/context$/);
   if (contextMatch && method === "GET") {
     await handleGetSessionContext(req, res, identity, decodeURIComponent(contextMatch[1]), url);
+    return true;
+  }
+  const mcpMatch = pathname.match(/^\/sessions\/([^/]+)\/mcp$/);
+  if (mcpMatch && method === "GET") {
+    await handleGetSessionMcp(req, res, identity, decodeURIComponent(mcpMatch[1]), url);
+    return true;
+  }
+  if (mcpMatch && method === "POST") {
+    await handlePostSessionMcp(req, res, identity, decodeURIComponent(mcpMatch[1]));
     return true;
   }
   const signalsMatch = pathname.match(/^\/sessions\/([^/]+)\/signals$/);

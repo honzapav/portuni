@@ -11,7 +11,7 @@
 
 import { execFile as nodeExecFile, type ExecFileOptions } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { spawn as nodeSpawn } from "node:child_process";
+import { spawn as nodeSpawn, type ChildProcess } from "node:child_process";
 import { access, readFile, stat } from "node:fs/promises";
 import { constants as fsConstants } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -47,6 +47,7 @@ import {
   contextBreakdown,
   type ClaudeInitCommands,
 } from "../claude-capabilities.js";
+import { liveMcpServers, mcpLoginCommand, mcpLoginOutcome, parseClaudeMcpList, PORTUNI_MCP_SERVER } from "../claude-mcp.js";
 import { EFFORT_LEVELS, RunEndedError } from "../types.js";
 import type {
   CanonicalEvent,
@@ -60,6 +61,9 @@ import type {
   RunnerCapabilities,
   RunnerContextBreakdown,
   RunnerDefaults,
+  RunnerMcpLoginResult,
+  RunnerMcpServer,
+  RunnerMcpServerAction,
   RunnerDefaultsInput,
   RunnerModel,
   EffortLevel,
@@ -110,6 +114,22 @@ type ExecFile = (
   callback: (error: Error | null, stdout: string, stderr: string) => void,
 ) => unknown;
 type SdkQuery = typeof sdkQuery;
+// The spawn form `claude mcp login` is started with.
+type SpawnLogin = (
+  file: string,
+  args: readonly string[],
+  options: { cwd: string; env: Record<string, string>; detached: boolean; stdio: ["pipe", "pipe", "pipe"] },
+) => ChildProcess;
+
+// How long `claude mcp list` may take: it connects to every server.
+const DEFAULT_MCP_LIST_TIMEOUT_MS = 60_000;
+// How long a sign-in may wait for the user in the browser.
+const DEFAULT_MCP_LOGIN_TIMEOUT_MS = 10 * 60_000;
+// What of a sign-in's terminal output is kept to read its outcome.
+const MCP_LOGIN_OUTPUT_LIMIT = 64 * 1024;
+// Environment a sign-in needs on top of the run's to open the browser on
+// a Linux desktop.
+const BROWSER_ENV_KEYS = ["BROWSER", "DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"];
 
 export interface CreateClaudeAdapterDeps {
   query?: SdkQuery;
@@ -145,6 +165,12 @@ export interface CreateClaudeAdapterDeps {
   // Where detect() reports a failed probe (#645); defaults to console.warn.
   // Tests inject it.
   warn?: (line: string) => void;
+  // Starts `claude mcp login`; tests inject a fake CLI.
+  spawnLogin?: SpawnLogin;
+  // The platform the sign-in's terminal wrapper is chosen for.
+  platform?: NodeJS.Platform;
+  mcpListTimeoutMs?: number;
+  mcpLoginTimeoutMs?: number;
 }
 
 // #644: detect() never inherits this process's working directory. The
@@ -617,6 +643,8 @@ interface RunTranslationState {
   // Inherited claude.ai connectors switched off at init, by tool prefix:
   // the backstop for a call the model issues before the toggle lands.
   disabledToolPrefixes: string[];
+  // The same connectors by name: Portuni's, never switched back on.
+  disabledConnectors: string[];
   ended: boolean;
   endedResolve: () => void;
   endedPromise: Promise<void>;
@@ -665,6 +693,7 @@ function createState(): RunTranslationState {
     questionOpen: false,
     questionQueue: [],
     disabledToolPrefixes: [],
+    disabledConnectors: [],
     ended: false,
     endedResolve,
     endedPromise,
@@ -1078,6 +1107,10 @@ export function createClaudeAdapter(deps: CreateClaudeAdapterDeps = {}): RunnerA
   const closeTermMs = deps.closeTermMs ?? DEFAULT_CLOSE_TERM_MS;
   const now = deps.now ?? Date.now;
   const portuniOrigins = deps.portuniOrigins ?? defaultPortuniOrigins;
+  const spawnLogin: SpawnLogin = deps.spawnLogin ?? ((file, args, options) => nodeSpawn(file, args, options));
+  const platform = deps.platform ?? process.platform;
+  const mcpListTimeoutMs = deps.mcpListTimeoutMs ?? DEFAULT_MCP_LIST_TIMEOUT_MS;
+  const mcpLoginTimeoutMs = deps.mcpLoginTimeoutMs ?? DEFAULT_MCP_LOGIN_TIMEOUT_MS;
   // #376: filled from the first live run's own Query.supportedModels() --
   // null until then (and re-attempted on the next run if that call itself
   // failed), never re-fetched once it holds a real list.
@@ -1672,7 +1705,7 @@ export function createClaudeAdapter(deps: CreateClaudeAdapterDeps = {}): RunnerA
       ...(executable !== null ? { pathToClaudeCodeExecutable: executable } : {}),
       systemPrompt: { type: "preset", preset: "claude_code", append: run.orientation },
       mcpServers: {
-        portuni: {
+        [PORTUNI_MCP_SERVER]: {
           type: "http",
           url: run.mcp.url,
           headers: { Authorization: `Bearer ${run.mcp.token}`, ...run.mcp.headers },
@@ -1729,6 +1762,7 @@ export function createClaudeAdapter(deps: CreateClaudeAdapterDeps = {}): RunnerA
             .then((statuses) => {
               const names = inheritedPortuniConnectors(statuses, origins);
               state.disabledToolPrefixes = names.map(mcpToolPrefix);
+              state.disabledConnectors = names;
               return Promise.all(names.map((name) => q.toggleMcpServer(name, false)));
             })
             .catch(() => undefined);
@@ -2032,6 +2066,33 @@ export function createClaudeAdapter(deps: CreateClaudeAdapterDeps = {}): RunnerA
           stop.abort();
         }
       },
+      async mcpServers(): Promise<RunnerMcpServer[]> {
+        if (state.ended) throw new RunEndedError("mcpServers: the run has ended");
+        const statuses = await withinTimeout(q.mcpServerStatus(), modelsProbeTimeoutMs, "MCP server status");
+        // Recognised by URL as well as by the init-time switch-off, so a
+        // connector to this Portuni stays managed when that switch-off
+        // did not land.
+        const portuniConnectors = inheritedPortuniConnectors(statuses, portuniOrigins());
+        return liveMcpServers(statuses, [...state.disabledConnectors, ...portuniConnectors]);
+      },
+      // For this run only: the CLI keeps a toggle in its process, the
+      // profile is not changed.
+      async setMcpServer(name: string, action: RunnerMcpServerAction): Promise<void> {
+        if (state.ended) throw new RunEndedError("setMcpServer: the run has ended");
+        const origins = portuniOrigins();
+        const managed =
+          name === PORTUNI_MCP_SERVER ||
+          state.disabledConnectors.includes(name) ||
+          (origins.length > 0 &&
+            inheritedPortuniConnectors(
+              await withinTimeout(q.mcpServerStatus(), modelsProbeTimeoutMs, "MCP server status"),
+              origins,
+            ).includes(name));
+        if (managed) throw new Error(`setMcpServer: ${name} is managed by Portuni`);
+        const op =
+          action === "reconnect" ? q.reconnectMcpServer(name) : q.toggleMcpServer(name, action === "enable");
+        await withinTimeout(op, mcpListTimeoutMs, `MCP server ${action}`);
+      },
       agentSessionId(): string | null {
         return state.agentSessionId;
       },
@@ -2042,5 +2103,126 @@ export function createClaudeAdapter(deps: CreateClaudeAdapterDeps = {}): RunnerA
     return handle;
   }
 
-  return { id: "claude", detect, start, models, defaults, capabilities };
+  async function withinTimeout<T>(op: Promise<T>, ms: number, what: string): Promise<T> {
+    const stop = new AbortController();
+    try {
+      const answer = await Promise.race([op.then((value) => ({ value })), sleep(ms, stop.signal).then(() => null)]);
+      if (answer === null) throw new Error(`the runner did not answer its ${what} request in time`);
+      return answer.value;
+    } finally {
+      stop.abort();
+    }
+  }
+
+  // The profile's servers without a live run. The CLI connects to each
+  // one to report its state; its output carries no credential, and only
+  // the parsed rows leave this function.
+  async function listMcpServers(input: { instanceEnv: Readonly<Record<string, string>> }): Promise<RunnerMcpServer[]> {
+    const executable = await resolveExecutable();
+    if (executable === null) throw new Error("no `claude` executable found");
+    const stdout = await new Promise<string>((resolve, reject) => {
+      exec(
+        executable,
+        ["mcp", "list"],
+        { timeout: mcpListTimeoutMs, cwd: execCwd(), env: buildEnv(input.instanceEnv), maxBuffer: 4 * 1024 * 1024 },
+        (err, out) => {
+          if (err) {
+            const e = err as Error & { code?: unknown; signal?: unknown };
+            reject(new Error(`\`claude mcp list\` failed (${String(e.code ?? e.signal ?? "error")})`));
+            return;
+          }
+          resolve(out?.toString() ?? "");
+        },
+      );
+    });
+    return parseClaudeMcpList(stdout, portuniOrigins());
+  }
+
+  // `claude mcp login <name>` with the instance's env, in a pseudo-
+  // terminal (mcpLoginCommand). Its output holds the authorization URL;
+  // it is kept in memory to read the outcome and never logged.
+  async function loginMcpServer(input: {
+    instanceEnv: Readonly<Record<string, string>>;
+    name: string;
+    signal: AbortSignal;
+  }): Promise<RunnerMcpLoginResult> {
+    if (input.signal.aborted) return { ok: false, error: "cancelled" };
+    const executable = await resolveExecutable();
+    if (input.signal.aborted) return { ok: false, error: "cancelled" };
+    if (executable === null) return { ok: false, error: "failed" };
+    const env = buildEnv(input.instanceEnv);
+    for (const key of BROWSER_ENV_KEYS) {
+      const value = process.env[key];
+      if (value && env[key] === undefined) env[key] = value;
+    }
+    const command = mcpLoginCommand(executable, input.name, env, platform);
+    return new Promise<RunnerMcpLoginResult>((resolve) => {
+      let output = "";
+      let settled = false;
+      let ending: "cancelled" | "timeout" | null = null;
+      let kill: ReturnType<typeof setTimeout> | undefined;
+      let child: ChildProcess;
+      const finish = (result: RunnerMcpLoginResult) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (kill !== undefined) clearTimeout(kill);
+        input.signal.removeEventListener("abort", onAbort);
+        output = "";
+        resolve(result);
+      };
+      const end = (why: "cancelled" | "timeout") => {
+        if (ending !== null) return;
+        ending = why;
+        const pid = child?.pid;
+        if (pid !== undefined) signalProcessGroup(pid, "SIGTERM");
+        child?.stdin?.destroy();
+        // A wrapper that outlives SIGTERM is killed; the sign-in never
+        // stays "running" after a cancel or a timeout.
+        kill = setTimeout(() => {
+          if (pid !== undefined) signalProcessGroup(pid, "SIGKILL");
+          finish({ ok: false, error: why });
+        }, DEFAULT_CLOSE_TERM_MS);
+        kill.unref?.();
+      };
+      const onAbort = () => end("cancelled");
+      const timer = setTimeout(() => end("timeout"), mcpLoginTimeoutMs);
+      try {
+        child = spawnLogin(command.file, command.args, {
+          cwd: execCwd(),
+          env: command.env,
+          detached: platform !== "win32",
+          stdio: ["pipe", "pipe", "pipe"],
+        });
+      } catch {
+        finish({ ok: false, error: "failed" });
+        return;
+      }
+      input.signal.addEventListener("abort", onAbort, { once: true });
+      if (input.signal.aborted) onAbort();
+      // stdin stays open and unwritten: at EOF the CLI gives up waiting.
+      child.stdin?.on("error", () => undefined);
+      const collect = (chunk: Buffer | string) => {
+        if (output.length < MCP_LOGIN_OUTPUT_LIMIT) output += chunk.toString();
+      };
+      child.stdout?.on("data", collect);
+      child.stderr?.on("data", collect);
+      child.on("error", () => finish({ ok: false, error: "failed" }));
+      child.on("close", (code) => {
+        if (ending !== null) finish({ ok: false, error: ending });
+        else finish(mcpLoginOutcome(code, output));
+      });
+    });
+  }
+
+  return {
+    id: "claude",
+    detect,
+    start,
+    models,
+    defaults,
+    capabilities,
+    listMcpServers,
+    loginMcpServer,
+  };
 }
