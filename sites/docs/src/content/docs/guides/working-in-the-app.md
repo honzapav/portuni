@@ -417,7 +417,9 @@ plugins) with whether it is connected, failed, needs a sign-in or is off.
 The list is checked when you open the panel and when you click "Check
 again". While the thread runs on this device each server you added can be
 reconnected and turned off or on; that applies to this running thread
-only. A server that needs a sign-in has Sign in: the app opens your
+only: other threads, and Claude Code in a terminal, keep seeing the
+server as it was before. A server that you turn on but that then needs a sign-in or fails
+to connect shows that state straight away. A server that needs a sign-in has Sign in: the app opens your
 browser, the panel shows the sign-in in progress (Cancel stops it) and how
 it ended, and the running thread reconnects the server with the new
 sign-in. When the running thread cannot take the sign-in over, the panel

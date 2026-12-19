@@ -16,9 +16,15 @@ import {
   mcpLoginCommand,
   mcpLoginOutcome,
   parseClaudeMcpList,
+  restoreProfileMcpServer,
+  snapshotProfileMcpServer,
 } from "../apps/server/domain/runner/claude-mcp.js";
+import { createMcpProfileLedger, type McpProfileLedger } from "../apps/server/domain/runner/claude-mcp-profile.js";
 import type { RunStart } from "../apps/server/domain/runner/types.js";
 import { queryFrom, sdkMessage } from "./helpers/sdk-fakes.js";
+import { lstat, mkdir, mkdtemp, readFile, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const SAMPLE_A = `Checking MCP server health…
 
@@ -391,7 +397,7 @@ describe("Claude adapter loginMcpServer (fake CLI)", () => {
   });
 });
 
-function makeRunStart(): RunStart {
+function makeRunStart(over: Partial<RunStart> = {}): RunStart {
   return {
     sessionId: "S1",
     runId: "R1",
@@ -406,6 +412,7 @@ function makeRunStart(): RunStart {
     mirrors: ["/tmp"],
     model: null,
     effort: null,
+    ...over,
   };
 }
 
@@ -463,8 +470,13 @@ describe("Claude adapter: the live run's MCP servers", () => {
         close: () => release(),
       });
     }) as CreateClaudeAdapterDeps["query"];
-    const adapter = createClaudeAdapter({ query, portuniOrigins: () => ["https://api.portuni.com"] });
-    const handle = await adapter.start(makeRunStart(), () => undefined);
+    const adapter = createClaudeAdapter({
+      query,
+      portuniOrigins: () => ["https://api.portuni.com"],
+      mcpProfileLedger: createMcpProfileLedger({ path: () => null }),
+    });
+    const profile = await mkdtemp(join(tmpdir(), "portuni-claude-profile-"));
+    const handle = await adapter.start(makeRunStart({ instance: { id: null, env: { CLAUDE_CONFIG_DIR: profile } } }), () => undefined);
     await until(() => toggles.length === 1);
     assert.deepEqual(toggles, [["claude.ai Portuni Tempo", false]]);
 
@@ -492,5 +504,368 @@ describe("Claude adapter: the live run's MCP servers", () => {
     assert.deepEqual(reconnects, ["authy"]);
     release();
     await handle.close();
+    await rm(profile, { recursive: true, force: true });
+  });
+
+  // CLI 2.1.353's toggleMcpServer() writes the switch into the profile's
+  // `.claude.json` under projects[<key>].disabledMcpServers (probed with
+  // the real CLI and a throwaway CLAUDE_CONFIG_DIR: off adds the name, on
+  // removes it, a later run there starts with it off; the key is the real
+  // path, or the git root / a worktree's main repo). The fake CLI below
+  // writes the file the same way, under the key it is given; the profile
+  // must end up as it was before any run touched it.
+  type Profile = {
+    numStartups?: number;
+    mcpServers?: Record<string, unknown>;
+    projects?: Record<string, { hasTrustDialogAccepted?: boolean; disabledMcpServers?: string[] }>;
+  };
+  function fakeCli(file: string, cliKey: string) {
+    return async (name: string, enabled: boolean): Promise<void> => {
+      let config: Profile = {};
+      try {
+        config = JSON.parse(await readFile(file, "utf8")) as Profile;
+      } catch {
+        // the CLI creates the file
+      }
+      config.projects ??= {};
+      const entry = config.projects[cliKey] ?? {};
+      config.projects[cliKey] = entry;
+      const list = (entry.disabledMcpServers ?? []).filter((n) => n !== name);
+      entry.disabledMcpServers = enabled ? list : [...list, name];
+      await writeFile(file, JSON.stringify(config, null, 2));
+    };
+  }
+  // A ledger whose settle waits on nothing (the fake CLI has written by
+  // the time its toggle resolves) and whose settles the test can await.
+  function testLedger(
+    path: string | null,
+    opts: { settle?: boolean; beforeHold?: () => Promise<void>; wait?: (ms: number) => Promise<void> } = {},
+  ) {
+    const inner = createMcpProfileLedger({ path: () => path, wait: opts.wait ?? (async () => undefined) });
+    const settles: Promise<void>[] = [];
+    const ledger: McpProfileLedger = {
+      ...inner,
+      async hold(runId, paths, name) {
+        await opts.beforeHold?.();
+        return inner.hold(runId, paths, name);
+      },
+      settle(paths, name) {
+        // settle: false is a CLI whose write lands after the watch.
+        const p = opts.settle === false ? Promise.resolve() : inner.settle(paths, name);
+        settles.push(p);
+        return p;
+      },
+    };
+    return { ledger, settled: () => Promise.all(settles) };
+  }
+  async function profileRun(opts: {
+    profile: string;
+    cwd: string;
+    cliKey: string;
+    ledger: McpProfileLedger;
+    runId?: string;
+    cliFile?: string;
+    configDir?: string;
+  }) {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((r) => {
+      release = r;
+    });
+    const file = opts.cliFile ?? join(opts.profile, ".claude.json");
+    const toggled: string[] = [];
+    const cli = fakeCli(file, opts.cliKey);
+    const query = ((_params: { prompt: unknown; options?: Options }) => {
+      async function* gen(): AsyncGenerator<SDKMessage, void> {
+        yield INIT;
+        await held;
+      }
+      return queryFrom(gen(), {
+        mcpServerStatus: async () => STATUSES,
+        supportedModels: async () => [],
+        toggleMcpServer: async (name: string, enabled: boolean) => {
+          toggled.push(name);
+          await cli(name, enabled);
+        },
+        reconnectMcpServer: async () => undefined,
+        interrupt: async () => undefined,
+        close: () => release(),
+      });
+    }) as CreateClaudeAdapterDeps["query"];
+    const adapter = createClaudeAdapter({ query, portuniOrigins: () => [], mcpProfileLedger: opts.ledger });
+    const handle = await adapter.start(
+      makeRunStart({
+        cwd: opts.cwd,
+        runId: opts.runId ?? "R1",
+        instance: { id: null, env: { CLAUDE_CONFIG_DIR: opts.configDir ?? opts.profile } },
+      }),
+      () => undefined,
+    );
+    return {
+      handle,
+      file,
+      toggled,
+      async end(): Promise<void> {
+        release();
+        await handle.close();
+      },
+    };
+  }
+  async function scratch() {
+    const root = await mkdtemp(join(tmpdir(), "portuni-claude-profile-"));
+    const profile = join(root, "profile");
+    const cwd = join(root, "repo", "sub");
+    await mkdir(profile, { recursive: true });
+    await mkdir(cwd, { recursive: true });
+    return { root, profile, cwd, ledgerPath: join(root, "ledger.json") };
+  }
+  const readJson = async (file: string) => JSON.parse(await readFile(file, "utf8")) as Profile;
+
+  it("a switch on or off is taken back out of the profile as soon as the CLI wrote it, under whatever folder key", async () => {
+    const s = await scratch();
+    const repo = join(s.root, "repo");
+    const original: Profile = {
+      numStartups: 7,
+      mcpServers: { authy: { type: "http", url: "http://127.0.0.1:8765/mcp" } },
+      projects: {
+        [repo]: { hasTrustDialogAccepted: true, disabledMcpServers: ["already-off"] },
+        "/elsewhere": { disabledMcpServers: ["authy"] },
+      },
+    };
+    await writeFile(join(s.profile, ".claude.json"), JSON.stringify(original), { mode: 0o600 });
+    const t = testLedger(s.ledgerPath);
+    // The run's folder is inside a git repo: the CLI keys it by the root.
+    const run = await profileRun({ ...s, cliKey: repo, ledger: t.ledger });
+    await run.handle.setMcpServer!("authy", "disable");
+    await t.settled();
+    assert.deepEqual(await readJson(run.file), original, "a run starting now sees the profile as it was");
+    await run.handle.setMcpServer!("already-off", "enable");
+    await run.handle.setMcpServer!("authy", "enable");
+    await run.handle.setMcpServer!("authy", "disable");
+    await run.handle.setMcpServer!("authy", "reconnect");
+    await t.settled();
+    assert.deepEqual(run.toggled, ["authy", "already-off", "authy", "authy"]);
+    assert.deepEqual(await readJson(run.file), original);
+    assert.equal(((await stat(run.file)).mode & 0o777).toString(8), "600");
+    await run.end();
+    assert.deepEqual(await readJson(run.file), original);
+    await assert.rejects(stat(s.ledgerPath), /ENOENT/, "nothing left in the ledger");
+    await rm(s.root, { recursive: true, force: true });
+  });
+
+  it("a write that lands after the watch is taken back when the run ends", async () => {
+    const s = await scratch();
+    await writeFile(join(s.profile, ".claude.json"), JSON.stringify({ projects: { [s.cwd]: { disabledMcpServers: [] } } }));
+    const t = testLedger(s.ledgerPath, { settle: false });
+    const run = await profileRun({ ...s, cliKey: s.cwd, ledger: t.ledger });
+    await run.handle.setMcpServer!("authy", "disable");
+    await t.settled();
+    assert.deepEqual((await readJson(run.file)).projects?.[s.cwd].disabledMcpServers, ["authy"]);
+    await run.end();
+    assert.deepEqual((await readJson(run.file)).projects?.[s.cwd].disabledMcpServers, []);
+    await rm(s.root, { recursive: true, force: true });
+  });
+
+  it("two runs in one folder: the profile goes back to before the first, and stays so", async () => {
+    const s = await scratch();
+    await writeFile(join(s.profile, ".claude.json"), JSON.stringify({ projects: { [s.cwd]: { disabledMcpServers: [] } } }));
+    const t = testLedger(s.ledgerPath, { settle: false });
+    const a = await profileRun({ ...s, cliKey: s.cwd, ledger: t.ledger, runId: "RA" });
+    const b = await profileRun({ ...s, cliKey: s.cwd, ledger: t.ledger, runId: "RB" });
+    await a.handle.setMcpServer!("authy", "disable");
+    // B snapshots nothing new: it joins A's snapshot, taken before A's write.
+    await b.handle.setMcpServer!("authy", "disable");
+    await a.end();
+    assert.deepEqual((await readJson(a.file)).projects?.[s.cwd].disabledMcpServers, ["authy"], "B still holds it");
+    await b.end();
+    assert.deepEqual((await readJson(a.file)).projects?.[s.cwd].disabledMcpServers, []);
+    await rm(s.root, { recursive: true, force: true });
+  });
+
+  it("a run that ends while its hold waits leaves no hold behind", async () => {
+    const s = await scratch();
+    await writeFile(join(s.profile, ".claude.json"), JSON.stringify({ projects: {} }));
+    let letHold: () => void = () => undefined;
+    const gate = new Promise<void>((r) => {
+      letHold = r;
+    });
+    let holdWaiting: () => void = () => undefined;
+    const waiting = new Promise<void>((r) => {
+      holdWaiting = r;
+    });
+    const t = testLedger(s.ledgerPath, {
+      beforeHold: async () => {
+        holdWaiting();
+        await gate;
+      },
+    });
+    const run = await profileRun({ ...s, cliKey: s.cwd, ledger: t.ledger });
+    const switching = run.handle.setMcpServer!("authy", "disable");
+    await waiting;
+    await run.end();
+    letHold();
+    await assert.rejects(switching, /run has ended/);
+    assert.deepEqual(run.toggled, [], "nothing reached the CLI");
+    await assert.rejects(stat(s.ledgerPath), /ENOENT/, "the late hold was released");
+    await rm(s.root, { recursive: true, force: true });
+  });
+
+  it("a process that quit with the run live: the next process writes the snapshot back", async () => {
+    const s = await scratch();
+    await writeFile(join(s.profile, ".claude.json"), JSON.stringify({ projects: {} }));
+    const first = await profileRun({ ...s, cliKey: s.cwd, ledger: testLedger(s.ledgerPath, { settle: false }).ledger });
+    await first.handle.setMcpServer!("authy", "disable");
+    assert.deepEqual((await readJson(first.file)).projects?.[s.cwd].disabledMcpServers, ["authy"]);
+    // No end: the process is gone. A new process (a new ledger on the same
+    // file) recovers.
+    await testLedger(s.ledgerPath).ledger.recover();
+    assert.deepEqual((await readJson(first.file)).projects?.[s.cwd].disabledMcpServers, []);
+    await assert.rejects(stat(s.ledgerPath), /ENOENT/);
+    await rm(s.root, { recursive: true, force: true });
+  });
+
+  it("a relative CLAUDE_CONFIG_DIR is the one under the run's folder, as the CLI resolves it", async () => {
+    const s = await scratch();
+    const rel = join(s.cwd, "relcfg");
+    await mkdir(rel);
+    await writeFile(join(rel, ".claude.json"), JSON.stringify({ projects: {} }));
+    const t = testLedger(s.ledgerPath);
+    const run = await profileRun({ ...s, profile: rel, configDir: "relcfg", cliKey: s.cwd, ledger: t.ledger });
+    await run.handle.setMcpServer!("authy", "disable");
+    await t.settled();
+    assert.deepEqual((await readJson(run.file)).projects?.[s.cwd].disabledMcpServers, []);
+    await run.end();
+    await rm(s.root, { recursive: true, force: true });
+  });
+
+  it("the write back waits for the CLI's lock on the profile, and takes over a stale one", async () => {
+    const s = await scratch();
+    const file = join(s.profile, ".claude.json");
+    await writeFile(file, JSON.stringify({ projects: {} }));
+    const lock = `${file}.lock`;
+    let waits = 0;
+    let writtenUnderLock = false;
+    const t = testLedger(s.ledgerPath, {
+      wait: async () => {
+        waits++;
+        const off = ((await readJson(file)).projects?.[s.cwd]?.disabledMcpServers ?? []).includes("authy");
+        if (!off) writtenUnderLock = true;
+        // The CLI lets go of its lock after a few looks.
+        if (waits === 3) await rm(lock, { recursive: true, force: true });
+      },
+    });
+    const run = await profileRun({ ...s, cliKey: s.cwd, ledger: t.ledger });
+    await mkdir(lock);
+    await run.handle.setMcpServer!("authy", "disable");
+    await t.settled();
+    assert.equal(writtenUnderLock, false, "nothing written while the CLI held the lock");
+    assert.ok(waits >= 3);
+    assert.deepEqual((await readJson(file)).projects?.[s.cwd].disabledMcpServers, []);
+    await assert.rejects(stat(lock), /ENOENT/, "the lock is let go");
+
+    await run.end();
+
+    // A lock nobody refreshed for longer than 10 s is stale.
+    const late = await profileRun({ ...s, cliKey: s.cwd, ledger: testLedger(s.ledgerPath, { settle: false }).ledger });
+    await late.handle.setMcpServer!("authy", "disable");
+    await mkdir(lock);
+    const old = new Date(Date.now() - 60_000);
+    await utimes(lock, old, old);
+    await late.end();
+    assert.deepEqual((await readJson(file)).projects?.[s.cwd].disabledMcpServers, []);
+    await rm(s.root, { recursive: true, force: true });
+  });
+
+  it("the CLI's older .config.json, a symlinked profile, an unparseable one, none at all", async () => {
+    const s = await scratch();
+    const legacy = join(s.profile, ".config.json");
+    await writeFile(legacy, JSON.stringify({ projects: {} }));
+    const t = testLedger(s.ledgerPath);
+    const run = await profileRun({ ...s, cliKey: s.cwd, ledger: t.ledger, cliFile: legacy });
+    await run.handle.setMcpServer!("authy", "disable");
+    await t.settled();
+    assert.deepEqual((await readJson(legacy)).projects?.[s.cwd].disabledMcpServers, []);
+    await run.end();
+
+    const l = await scratch();
+    const dotfiles = join(l.root, "dotfiles.json");
+    await writeFile(dotfiles, JSON.stringify({ projects: {} }));
+    await symlink(dotfiles, join(l.profile, ".claude.json"));
+    const tl = testLedger(l.ledgerPath);
+    const linked = await profileRun({ ...l, cliKey: l.cwd, ledger: tl.ledger });
+    await linked.handle.setMcpServer!("authy", "disable");
+    await tl.settled();
+    await linked.end();
+    assert.equal((await lstat(linked.file)).isSymbolicLink(), true);
+    assert.deepEqual((await readJson(dotfiles)).projects?.[l.cwd].disabledMcpServers, []);
+
+    const b = await scratch();
+    await writeFile(join(b.profile, ".claude.json"), "{ not json");
+    const bad = await profileRun({ ...b, cliKey: b.cwd, ledger: testLedger(b.ledgerPath).ledger });
+    await assert.rejects(bad.handle.setMcpServer!("authy", "disable"), /cannot be read/);
+    assert.deepEqual(bad.toggled, [], "nothing reached the CLI");
+    await bad.end();
+
+    const n = await scratch();
+    const tn = testLedger(null);
+    const none = await profileRun({ ...n, cliKey: n.cwd, ledger: tn.ledger });
+    await none.handle.setMcpServer!("authy", "disable");
+    await tn.settled();
+    assert.deepEqual((await readJson(none.file)).projects?.[n.cwd].disabledMcpServers, []);
+    await none.end();
+    for (const d of [s, l, b, n]) await rm(d.root, { recursive: true, force: true });
+  });
+});
+
+// Expected outputs: what the profile looked like before the CLI's write
+// (the CLI adds or removes the name under one folder key).
+describe("snapshotProfileMcpServer / restoreProfileMcpServer", () => {
+  type Cfg = { projects?: Record<string, Record<string, unknown>> };
+  const rows: Array<[string, Cfg, Cfg]> = [
+    [
+      "CLI switched off under the git root",
+      { projects: { "/repo": { disabledMcpServers: ["b"] }, "/x": {} } },
+      { projects: { "/repo": { disabledMcpServers: ["b", "a"] }, "/x": {} } },
+    ],
+    [
+      "CLI switched on where the folder had it off",
+      { projects: { "/w": { disabledMcpServers: ["a"] } } },
+      { projects: { "/w": { disabledMcpServers: [] } } },
+    ],
+    [
+      "CLI created the folder entry",
+      { projects: { "/other": { disabledMcpServers: ["a"] } } },
+      { projects: { "/other": { disabledMcpServers: ["a"] }, "/w": { disabledMcpServers: ["a"] } } },
+    ],
+    ["CLI created projects", {}, { projects: { "/w": { disabledMcpServers: ["a"] } } }],
+    [
+      "CLI wrote nothing",
+      { projects: { "/w": { disabledMcpServers: ["a"], x: 1 } } },
+      { projects: { "/w": { disabledMcpServers: ["a"], x: 1 } } },
+    ],
+  ];
+  for (const [label, before, afterCli] of rows) {
+    it(label, () => {
+      const snapshot = snapshotProfileMcpServer(before, "a");
+      const c = structuredClone(afterCli);
+      const changed = restoreProfileMcpServer(c, "a", snapshot);
+      assert.equal(changed, JSON.stringify(c) !== JSON.stringify(afterCli));
+      // Every folder entry the CLI left has the name exactly where `before` had it.
+      for (const [key, entry] of Object.entries(c.projects ?? {})) {
+        const had = (before.projects?.[key]?.disabledMcpServers as string[] | undefined)?.includes("a") ?? false;
+        assert.equal((entry.disabledMcpServers as string[] | undefined)?.includes("a") ?? false, had, key);
+      }
+      // Other names and keys are untouched.
+      for (const [key, entry] of Object.entries(c.projects ?? {})) {
+        const others = (entry.disabledMcpServers as string[] | undefined)?.filter((n) => n !== "a");
+        const cliOthers = (afterCli.projects?.[key]?.disabledMcpServers as string[] | undefined)?.filter((n) => n !== "a");
+        assert.deepEqual(others, cliOthers, key);
+        assert.equal(entry.x, afterCli.projects?.[key]?.x);
+      }
+    });
+  }
+  it("reads nothing out of a file that is not a profile", () => {
+    assert.deepEqual(snapshotProfileMcpServer(null, "a"), []);
+    assert.deepEqual(snapshotProfileMcpServer({ projects: [] }, "a"), []);
+    assert.equal(restoreProfileMcpServer({ projects: { "/w": "x" } }, "a", []), false);
   });
 });

@@ -251,6 +251,49 @@ describe("GET/POST /sessions/:id/mcp (personal workspace)", () => {
     assert.equal(noRun.body.code, "NO_LIVE_RUN");
   });
 
+  // The SDK applies an enable or a reconnect and then rejects when the
+  // server does not come up connected (CLI 2.1.353: "Server status:
+  // needs-auth", "ECONNREFUSED: ..."); the fake does the same.
+  test("turn on or reconnect that leaves the server needing a sign-in or failed answers the server as it is now", async () => {
+    const adapter = await installRuntime({
+      mcpServers: LIVE,
+      connectsAs: { authy: "needs_auth", "good-one": "failed" },
+    });
+    const session = await startLive();
+    assert.equal((await postMcp(session.id, { action: "disable", server: "authy" })).status, 200);
+    const on = await postMcp(session.id, { action: "enable", server: "authy" });
+    assert.equal(on.status, 200, JSON.stringify(on.body));
+    assert.equal(row(on.body, "authy").status, "needs_auth");
+    assert.equal(row(on.body, "authy").can_login, true, "Sign in is offered at once");
+
+    const again = await postMcp(session.id, { action: "reconnect", server: "good-one" });
+    assert.equal(again.status, 200, JSON.stringify(again.body));
+    assert.equal(row(again.body, "good-one").status, "failed");
+
+    assert.equal((await postMcp(session.id, { action: "disable", server: "good-one" })).status, 200);
+    const onFailed = await postMcp(session.id, { action: "enable", server: "good-one" });
+    assert.equal(onFailed.status, 200, JSON.stringify(onFailed.body));
+    assert.equal(row(onFailed.body, "good-one").status, "failed");
+
+    // A reconnect that rejects and leaves the server exactly as it was did
+    // nothing the panel could show: that stays a refusal.
+    const same = await postMcp(session.id, { action: "reconnect", server: "good-one" });
+    assert.equal(same.status, 409);
+    assert.equal(same.body.code, "MCP_ACTION_FAILED");
+    assert.equal(adapter.mcpActions.length, 6);
+  });
+
+  test("a sign-in whose reconnect fails for another reason says so", async () => {
+    const fakeLogin = controllableLogin();
+    await installRuntime({ mcpServers: LIVE, connectsAs: { authy: "failed" }, login: fakeLogin.login });
+    const session = await startLive();
+    assert.equal((await postMcp(session.id, { action: "login", server: "authy" })).status, 200);
+    fakeLogin.finish({ ok: true, next_start: false });
+    const login = await loginDone(session.id);
+    assert.equal(login.state, "succeeded");
+    assert.equal(login.reconnect, "failed");
+  });
+
   test("an act the runner refuses or does not answer is a clear refusal, not a 500", async () => {
     await installRuntime({ mcpServers: LIVE, mcpActionError: new Error("the runner did not answer in time") });
     const session = await startLive();

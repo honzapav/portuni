@@ -761,8 +761,41 @@ human verification.
   signed in to (`MCP_SERVER_MANAGED`, and the Claude handle refuses them
   itself). `reconnect`, `enable` and `disable` need a live run
   (`NO_LIVE_RUN`) and apply to that run only (`Query.reconnectMcpServer`,
-  `Query.toggleMcpServer`); a refusal from the runner, or no answer in
-  time, is `MCP_ACTION_FAILED`, never a 500. A Portuni connector is
+  `Query.toggleMcpServer`). The CLI's toggle is not run-only by itself: it
+  writes the switch into the profile's `.claude.json` (`CLAUDE_CONFIG_DIR`,
+  or `~/.claude.json`) under `projects[<key>].disabledMcpServers`, where
+  the key is the CLI's choice of folder (the real path, or the git root,
+  a worktree's main repo), so later runs there and a terminal `claude`
+  would start with the server off. `claude-mcp-profile.ts`'s ledger takes
+  it back: before a switch the Claude handle takes a hold, which
+  snapshots in which folder entries each candidate file (`.config.json`,
+  which the CLI prefers while it exists, and `.claude.json`; a relative
+  `CLAUDE_CONFIG_DIR` resolved against the run's cwd, as the CLI does) has
+  the server off. After the switch, `settle` looks at once and then for up
+  to 5 s and writes the snapshot back as soon as the CLI's write lands; the
+  running process keeps its switch in memory, and the CLI merges later
+  writes into a fresh read, so other runs starting meanwhile see the
+  profile as it was. A snapshot is per file and server and shared by every
+  run of the process; when the last run holding it ends it is written
+  back again (the backstop for a late write). Every write back touches
+  only that server's name in every folder entry, goes to the file a
+  symlink points at, under the CLI's own lock (`<file>.lock`, a directory;
+  stale after 10 s), beside the file and renamed over it. All ledger
+  operations run in one queue. The ledger is kept in
+  `claude-mcp-toggles.json` in the runner data dir, so a process that
+  quits or dies with runs live leaves it, and the adapter writes it back
+  when it is created. A profile file that cannot be read or parsed refuses
+  the switch (`MCP_ACTION_FAILED`). Not covered: a terminal change of the
+  same server made while a thread holds it is undone with it, and two
+  Portuni processes on one profile keep a ledger each.
+  The SDK applies an enable or a reconnect and then rejects when the
+  server does not come up connected ("Server status: needs-auth",
+  "ECONNREFUSED: …"), so a rejection is judged by the
+  server's state after it (`mcp-actions.ts` `mcpActionApplied`): an enable
+  that left the server on, a disable that left it off, a reconnect that
+  moved its state answer the fresh list. Only a refusal that changed
+  nothing, or no answer in time with nothing changed, is
+  `MCP_ACTION_FAILED`, never a 500. A Portuni connector is
   recognised by its URL as well as by the init-time switch-off, so it stays
   managed when that switch-off did not land. `claude mcp list` runs in the
   home directory like `detect()`; where the CLI does not trust that
@@ -782,13 +815,16 @@ human verification.
   is read for the outcome in `claude-mcp.ts` `mcpLoginOutcome` and never
   logged, kept or written to the transcript. A sign-in that succeeded
   reconnects the server on the live run; a server still `needs_auth`
-  afterwards, or a claude.ai connector (whose sign-in finishes on
+  afterwards (read off the run whether the reconnect resolved or rejected,
+  `reconnectOutcome`), or a claude.ai connector (whose sign-in finishes on
   claude.ai for "the next time you start Claude Code"), is `new_session`,
   and the panel offers Pokračovat v nové session. No act appends an event
   or touches the record. `claude mcp list` has no machine-readable output;
   `parseClaudeMcpList` reads its status phrases and leaves anything else
   `unknown`. `FakeRunnerAdapter` takes `mcpServers`,
-  `reconnectKeepsNeedsAuth`, `profileMcpServers` and `login`.
+  `reconnectKeepsNeedsAuth`, `connectsAs` (the state an enabled or
+  reconnected server comes up in; like the SDK, anything but `connected`
+  is applied and then rejected), `profileMcpServers` and `login`.
 - **A slash command's output is no reply.** The CLI answers `/context`,
   `/usage`, `/compact` (and a notice for a command that failed or did not
   run) with an `assistant` frame it writes itself: `model: "<synthetic>"`,

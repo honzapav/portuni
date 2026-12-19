@@ -50,8 +50,13 @@ export interface FakeRunnerAdapterOptions {
   // change this list (enable/disable, reconnect), shared by every run.
   mcpServers?: RunnerMcpServer[] | Error;
   // A reconnect leaves a server that needs a sign-in as it is (a process
-  // that does not take a new token over).
+  // that does not take a new token over), and rejects like the SDK does.
   reconnectKeepsNeedsAuth?: boolean;
+  // The state a server comes up in when enabled or reconnected, by name;
+  // "connected" when left out. Like the SDK, the action is applied first
+  // and then rejects ("Server status: <state>") when that is not
+  // "connected".
+  connectsAs?: Record<string, RunnerMcpServer["status"]>;
   // Every act of the live run's handle throws this (a runner refusing).
   mcpActionError?: Error;
   // listMcpServers()'s answer; an Error is thrown instead. Left out, the
@@ -102,6 +107,7 @@ export class FakeRunnerAdapter implements RunnerAdapter {
   mcpActions: Array<{ name: string; action: RunnerMcpServerAction }> = [];
   listMcpServersCalls = 0;
   private readonly reconnectKeepsNeedsAuth: boolean;
+  private readonly connectsAs: Record<string, RunnerMcpServer["status"]>;
   private readonly mcpActionError: Error | undefined;
   listMcpServers?: (input: { instanceEnv: Readonly<Record<string, string>> }) => Promise<RunnerMcpServer[]>;
   loginMcpServer?: (input: {
@@ -121,6 +127,7 @@ export class FakeRunnerAdapter implements RunnerAdapter {
     this.contextUsageAnswer = opts.contextUsage;
     this.liveMcp = opts.mcpServers instanceof Error ? opts.mcpServers : opts.mcpServers?.map((m) => ({ ...m }));
     this.reconnectKeepsNeedsAuth = opts.reconnectKeepsNeedsAuth ?? false;
+    this.connectsAs = opts.connectsAs ?? {};
     this.mcpActionError = opts.mcpActionError;
     const profile = opts.profileMcpServers;
     if (profile !== undefined) {
@@ -264,9 +271,13 @@ export class FakeRunnerAdapter implements RunnerAdapter {
               if (server.managed) throw new Error(`setMcpServer: ${name} is managed by Portuni`);
               if (this.mcpActionError) throw this.mcpActionError;
               this.mcpActions.push({ name, action });
-              if (action === "disable") server.status = "disabled";
-              else if (action === "enable") server.status = "connected";
-              else if (!(server.status === "needs_auth" && this.reconnectKeepsNeedsAuth)) server.status = "connected";
+              if (action === "disable") {
+                server.status = "disabled";
+                return;
+              }
+              const keep = action === "reconnect" && server.status === "needs_auth" && this.reconnectKeepsNeedsAuth;
+              server.status = keep ? "needs_auth" : (this.connectsAs[name] ?? "connected");
+              if (server.status !== "connected") throw new Error(`Server status: ${server.status}`);
             },
           }
         : {}),

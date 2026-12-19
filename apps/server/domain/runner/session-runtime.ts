@@ -56,6 +56,7 @@ import type { ProvisionRunInput, ProvisionRunResult } from "./provision.js";
 import type { ErrorParams } from "../../shared/error-codes.js";
 import type { Locale } from "../../shared/i18n/config.js";
 import { SessionNotFoundError } from "./session-errors.js";
+import { mcpActionApplied, reconnectOutcome } from "./mcp-actions.js";
 import type {
   CanonicalEvent,
   DeltaFrame,
@@ -2023,33 +2024,50 @@ export function createSessionRuntime(deps: CreateSessionRuntimeDeps): SessionRun
     if (!live.handle.mcpServers || !live.handle.setMcpServer) {
       throw new SessionMcpError("MCP_UNSUPPORTED", "the runner cannot change its MCP servers");
     }
+    let before: RunnerMcpServer | undefined;
     try {
-      requireMcpServer(await live.handle.mcpServers(), name);
+      before = requireMcpServer(await live.handle.mcpServers(), name);
       await live.handle.setMcpServer(name, action);
     } catch (err) {
       if (isRunEndedError(err)) throw new NoLiveRunError(`mcp ${action}`, sessionId);
       if (err instanceof SessionMcpError) throw err;
-      // The runner's own refusal or a request it did not answer: the
-      // panel says so and the next read shows the server as it is.
-      throw new SessionMcpError("MCP_ACTION_FAILED", `the runner could not ${action} ${name}`, { server: name });
+      // The runner rejects an enable or a reconnect whose server does not
+      // come up connected *after* applying it ("Server status:
+      // needs-auth"), so a rejection alone does not say the action did
+      // nothing: the server as the runner lists it now does.
+      const after = await live.handle
+        .mcpServers()
+        .then((servers) => servers.find((s) => s.name === name))
+        .catch(() => undefined);
+      if (!before || !mcpActionApplied(action, before, after)) {
+        // The runner's own refusal or a request it did not answer: the
+        // panel says so and the next read shows the server as it is.
+        throw new SessionMcpError("MCP_ACTION_FAILED", `the runner could not ${action} ${name}`, { server: name });
+      }
     }
     return answer();
   }
 
   // After a sign-in: the live run reconnects the server; a server that
   // still needs a sign-in after that is one the running process does not
-  // take over, and a new session will.
+  // take over, and a new session will. The runner rejects a reconnect that
+  // ends in needs_auth, so the answer is read off the server's state after
+  // the reconnect, whether it resolved or not.
   async function reconnectAfterLogin(sessionId: string, name: string, nextStart: boolean): Promise<SessionMcpReconnect> {
     if (nextStart) return "new_session";
     const live = liveRuns.get(sessionId);
     if (!live?.handle.setMcpServer || !live.handle.mcpServers) return "no_run";
-    try {
-      await live.handle.setMcpServer(name, "reconnect");
-      const after = (await live.handle.mcpServers()).find((s) => s.name === name);
-      return after?.status === "needs_auth" ? "new_session" : "reconnected";
-    } catch {
-      return "failed";
-    }
+    const settled = await live.handle.setMcpServer(name, "reconnect").then(
+      () => "resolved" as const,
+      (err: unknown) => (isRunEndedError(err) ? ("ended" as const) : ("rejected" as const)),
+    );
+    if (settled === "ended" || liveRuns.get(sessionId) !== live) return "no_run";
+    const rejected = settled === "rejected";
+    const after = await live.handle
+      .mcpServers()
+      .then((servers) => servers.find((s) => s.name === name))
+      .catch(() => undefined);
+    return reconnectOutcome(rejected, after);
   }
 
   function pendingQuestion(sessionId: string): QuestionPayload | null {

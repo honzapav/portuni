@@ -15,7 +15,7 @@ import { spawn as nodeSpawn, type ChildProcess } from "node:child_process";
 import { access, readFile, stat } from "node:fs/promises";
 import { constants as fsConstants } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { delimiter, isAbsolute, join } from "node:path";
+import { delimiter, isAbsolute, join, resolve as resolvePath } from "node:path";
 import { query as sdkQuery, resolveSettings } from "@anthropic-ai/claude-agent-sdk";
 import type {
   ElicitationRequest,
@@ -47,7 +47,15 @@ import {
   contextBreakdown,
   type ClaudeInitCommands,
 } from "../claude-capabilities.js";
-import { liveMcpServers, mcpLoginCommand, mcpLoginOutcome, parseClaudeMcpList, PORTUNI_MCP_SERVER } from "../claude-mcp.js";
+import {
+  liveMcpServers,
+  mcpLoginCommand,
+  mcpLoginOutcome,
+  parseClaudeMcpList,
+  PORTUNI_MCP_SERVER,
+} from "../claude-mcp.js";
+import { createMcpProfileLedger, type McpProfileLedger } from "../claude-mcp-profile.js";
+import { resolveRunnerDataDir } from "../data-dir.js";
 import { EFFORT_LEVELS, RunEndedError } from "../types.js";
 import type {
   CanonicalEvent,
@@ -171,6 +179,9 @@ export interface CreateClaudeAdapterDeps {
   platform?: NodeJS.Platform;
   mcpListTimeoutMs?: number;
   mcpLoginTimeoutMs?: number;
+  // #713: where panel switches of the profile are snapshotted and undone;
+  // by default a ledger file in the runner data dir.
+  mcpProfileLedger?: McpProfileLedger;
 }
 
 // #644: detect() never inherits this process's working directory. The
@@ -465,6 +476,21 @@ function isDefaultClaudeConfigDir(value: string, home: string): boolean {
   return strip(value) === strip(join(home, ".claude"));
 }
 
+// #713: the global config files a CLI started with this instance env may
+// read and write: `<config home>/.config.json` (the config home is
+// CLAUDE_CONFIG_DIR, else ~/.claude), which the CLI prefers while it
+// exists, and `<CLAUDE_CONFIG_DIR>/.claude.json`, else `~/.claude.json`.
+// buildEnv drops a CLAUDE_CONFIG_DIR naming the default dir, as the CLI
+// then sees none; a relative one is resolved, as the CLI does, against the
+// run's cwd.
+function claudeProfileConfigPaths(instanceEnv: Readonly<Record<string, string>>, cwd: string): string[] {
+  const env = buildEnv(instanceEnv);
+  const home = env.HOME || homedir();
+  const raw = env.CLAUDE_CONFIG_DIR?.trim();
+  const dir = raw ? resolvePath(cwd, raw) : undefined;
+  return [join(dir || join(home, ".claude"), ".config.json"), join(dir || home, ".claude.json")];
+}
+
 // --- tool categorization / titling --------------------------------------
 
 const FILE_CHANGE_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
@@ -645,6 +671,10 @@ interface RunTranslationState {
   disabledToolPrefixes: string[];
   // The same connectors by name: Portuni's, never switched back on.
   disabledConnectors: string[];
+  // #713: set once the panel switched a server on or off in this run; the
+  // run's end then releases its holds on the profile ledger.
+  mcpProfileHeld: boolean;
+  mcpProfileRelease: Promise<void> | null;
   ended: boolean;
   endedResolve: () => void;
   endedPromise: Promise<void>;
@@ -694,6 +724,8 @@ function createState(): RunTranslationState {
     questionQueue: [],
     disabledToolPrefixes: [],
     disabledConnectors: [],
+    mcpProfileHeld: false,
+    mcpProfileRelease: null,
     ended: false,
     endedResolve,
     endedPromise,
@@ -1111,6 +1143,11 @@ export function createClaudeAdapter(deps: CreateClaudeAdapterDeps = {}): RunnerA
   const platform = deps.platform ?? process.platform;
   const mcpListTimeoutMs = deps.mcpListTimeoutMs ?? DEFAULT_MCP_LIST_TIMEOUT_MS;
   const mcpLoginTimeoutMs = deps.mcpLoginTimeoutMs ?? DEFAULT_MCP_LOGIN_TIMEOUT_MS;
+  const mcpProfileLedger: McpProfileLedger =
+    deps.mcpProfileLedger ??
+    createMcpProfileLedger({ path: () => join(resolveRunnerDataDir(), "claude-mcp-toggles.json") });
+  // Switches a process that quit with runs live left in a profile.
+  void mcpProfileLedger.recover();
   // #376: filled from the first live run's own Query.supportedModels() --
   // null until then (and re-attempted on the next run if that call itself
   // failed), never re-fetched once it holds a real list.
@@ -1379,6 +1416,9 @@ export function createClaudeAdapter(deps: CreateClaudeAdapterDeps = {}): RunnerA
   }
 
   async function start(run: RunStart, sink: EventSink): Promise<import("../types.js").RunHandle> {
+    // #713: switches a process that quit with runs live left in a profile
+    // are written back before any CLI of this process reads it.
+    await mcpProfileLedger.recover();
     const state = createState();
     const promptQueue = createPushQueue<SDKUserMessage>();
     // #490: the brief is the run's first message and is counted like any
@@ -1873,6 +1913,7 @@ export function createClaudeAdapter(deps: CreateClaudeAdapterDeps = {}): RunnerA
     function finalizeEnded(): void {
       if (state.ended) return;
       state.ended = true;
+      void releaseMcpProfile();
       for (const [requestId, pending] of state.pendingPermissions) {
         state.pendingPermissions.delete(requestId);
         pending.resolve(deny(pending.toolUseId, "run_ended"));
@@ -1955,6 +1996,14 @@ export function createClaudeAdapter(deps: CreateClaudeAdapterDeps = {}): RunnerA
         abort.abort();
       }
       return state.ended || (state.capturedPid !== null && !isProcessAlive(state.capturedPid));
+    }
+
+    // #713: the profile ledger's holds of this run, released once the
+    // process is gone (the CLI no longer writes the file then). A hold
+    // that lands after this releases itself (setMcpServer).
+    function releaseMcpProfile(): Promise<void> {
+      state.mcpProfileRelease ??= state.mcpProfileHeld ? mcpProfileLedger.release(run.runId) : Promise.resolve();
+      return state.mcpProfileRelease;
     }
 
     // Spec, "Process lifecycle": end stdin (the prompt stream), 2 s,
@@ -2043,6 +2092,7 @@ export function createClaudeAdapter(deps: CreateClaudeAdapterDeps = {}): RunnerA
       },
       async close(): Promise<void> {
         await shutdownProcess();
+        if (state.ended) await releaseMcpProfile();
       },
       async setModel(model: string | null): Promise<void> {
         if (state.ended) return;
@@ -2075,8 +2125,9 @@ export function createClaudeAdapter(deps: CreateClaudeAdapterDeps = {}): RunnerA
         const portuniConnectors = inheritedPortuniConnectors(statuses, portuniOrigins());
         return liveMcpServers(statuses, [...state.disabledConnectors, ...portuniConnectors]);
       },
-      // For this run only: the CLI keeps a toggle in its process, the
-      // profile is not changed.
+      // For this run only. The CLI also writes an on/off switch into the
+      // profile; the profile ledger snapshots the server first and writes
+      // the snapshot back when the run ends (claude-mcp-profile.ts).
       async setMcpServer(name: string, action: RunnerMcpServerAction): Promise<void> {
         if (state.ended) throw new RunEndedError("setMcpServer: the run has ended");
         const origins = portuniOrigins();
@@ -2089,9 +2140,27 @@ export function createClaudeAdapter(deps: CreateClaudeAdapterDeps = {}): RunnerA
               origins,
             ).includes(name));
         if (managed) throw new Error(`setMcpServer: ${name} is managed by Portuni`);
-        const op =
-          action === "reconnect" ? q.reconnectMcpServer(name) : q.toggleMcpServer(name, action === "enable");
-        await withinTimeout(op, mcpListTimeoutMs, `MCP server ${action}`);
+        if (action === "reconnect") {
+          await withinTimeout(q.reconnectMcpServer(name), mcpListTimeoutMs, "MCP server reconnect");
+          return;
+        }
+        // Held before the await, so the run's release (queued behind the
+        // hold) drops it even when the run ends meanwhile.
+        const profiles = claudeProfileConfigPaths(run.instance.env, run.cwd);
+        state.mcpProfileHeld = true;
+        await mcpProfileLedger.hold(run.runId, profiles, name);
+        if (state.ended) {
+          // The run ended while the hold waited: its release may have run
+          // before the hold did.
+          await mcpProfileLedger.release(run.runId);
+          throw new RunEndedError("setMcpServer: the run has ended");
+        }
+        try {
+          await withinTimeout(q.toggleMcpServer(name, action === "enable"), mcpListTimeoutMs, `MCP server ${action}`);
+        } finally {
+          // A rejected switch may have been applied (and written) too.
+          void mcpProfileLedger.settle(profiles, name);
+        }
       },
       agentSessionId(): string | null {
         return state.agentSessionId;

@@ -180,3 +180,52 @@ export function mcpLoginCommand(
   }
   return { file: executable, args: ["mcp", "login", name], env: { ...env } };
 }
+
+// #713: the CLI's toggleMcpServer() is not run-only. It writes the switch
+// into the profile's global config (`.claude.json`) under
+// `projects[<key>].disabledMcpServers` (CLI 2.1.353, for user, project and
+// local servers alike), so every later run there, and a terminal `claude`,
+// would start with the server off. The key is the CLI's own choice of
+// folder (the real path, or the git root, a worktree's main repo), so the
+// snapshot holds the server's membership in *every* folder entry and the
+// restore puts every entry back; these two read and rewrite the parsed
+// file and touch nothing but that one name.
+const PROFILE_DISABLED_MCP_KEY = "disabledMcpServers";
+
+function projectEntries(config: unknown): Array<[string, Record<string, unknown>]> {
+  if (!config || typeof config !== "object") return [];
+  const projects = (config as Record<string, unknown>).projects;
+  if (!projects || typeof projects !== "object" || Array.isArray(projects)) return [];
+  return Object.entries(projects as Record<string, unknown>).filter(
+    (e): e is [string, Record<string, unknown>] => !!e[1] && typeof e[1] === "object" && !Array.isArray(e[1]),
+  );
+}
+
+function disabledList(entry: Record<string, unknown>): unknown[] | null {
+  const list = entry[PROFILE_DISABLED_MCP_KEY];
+  return Array.isArray(list) ? list : null;
+}
+
+// The folders whose entry has the server switched off.
+export function snapshotProfileMcpServer(config: unknown, name: string): string[] {
+  return projectEntries(config)
+    .filter(([, entry]) => disabledList(entry)?.includes(name) === true)
+    .map(([key]) => key);
+}
+
+// Puts the server back off in exactly the folders of `disabledIn` and on
+// everywhere else (a folder entry created since had it on). Mutates
+// `config` and says whether anything changed, so an unchanged file is not
+// written.
+export function restoreProfileMcpServer(config: unknown, name: string, disabledIn: readonly string[]): boolean {
+  const want = new Set(disabledIn);
+  let changed = false;
+  for (const [key, entry] of projectEntries(config)) {
+    const list = disabledList(entry);
+    const has = list?.includes(name) === true;
+    if (has === want.has(key)) continue;
+    entry[PROFILE_DISABLED_MCP_KEY] = has ? (list ?? []).filter((n) => n !== name) : [...(list ?? []), name];
+    changed = true;
+  }
+  return changed;
+}
