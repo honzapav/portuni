@@ -126,13 +126,13 @@ import {
   NewFileSplitButton,
   NewFolderButton,
   NewFolderForm,
-  toTreeFiles,
   SyncBar,
   NoMirrorBanner,
   NewTaskButton,
   WatcherErrorBanner,
   syncRunErrorsByFile,
 } from "./DetailPane.files";
+import { toTreeFiles } from "../lib/file-tree";
 import { newInShowtime } from "../lib/showtime";
 import { AccessSection } from "./DetailPane.access";
 import { SessionsSection } from "./DetailPane.sessions";

@@ -78,6 +78,7 @@ import {
   isSectionRoot,
   sortChildren,
   type TreeFile,
+  toTreeFiles,
   type TreeNode,
 } from "../lib/file-tree";
 import { fetchNodeFileUrl } from "../api";
@@ -119,55 +120,6 @@ export function isEditableFile(mime: string | null): boolean {
   if (mime.startsWith("text/")) return true;
   if (mime === "application/json") return true;
   return false;
-}
-
-// Merge registered + untracked into one row list. Registered wins if a path
-// appears in both (a freshly-adopted file may briefly show in both).
-//
-// A team workspace serves node-detail without device-derived paths
-// (relative_path/local_path null, because the central server has no device
-// state). Recover them from the per-node sync-status entry + the device
-// mirror: a file's relative_path is its path within the mirror, i.e. its
-// absolute local_path minus the mirror-root prefix -- the same strip
-// node-detail does server-side in a personal workspace. Without this,
-// registered files fall back to a bare filename and open at the wrong path.
-export function toTreeFiles(
-  files: DetailFile[],
-  untracked: UntrackedFile[],
-  syncStatus: Map<string, SyncStatusFile>,
-  mirrorPath: string | null,
-): TreeFile[] {
-  const byPath = new Map<string, TreeFile>();
-  for (const u of untracked) {
-    byPath.set(u.relative_path, {
-      relative_path: u.relative_path,
-      filename: u.filename,
-      mime_type: u.mime_type,
-      fileId: null,
-      local_path: u.local_path,
-      local_modified_at: u.local_modified_at ?? null,
-    });
-  }
-  for (const f of files) {
-    const st = syncStatus.get(f.id);
-    const localPath = f.local_path ?? st?.local_path ?? null;
-    let rel = f.relative_path;
-    if (!rel && localPath && mirrorPath && localPath.startsWith(mirrorPath + "/")) {
-      rel = localPath.slice(mirrorPath.length + 1);
-    }
-    const relative_path = rel ?? f.filename;
-    byPath.set(relative_path, {
-      relative_path,
-      filename: f.filename,
-      mime_type: f.mime_type,
-      fileId: f.id,
-      local_path: localPath,
-      local_modified_at: st?.local_modified_at ?? null,
-      last_pushed_at: f.last_pushed_at ?? null,
-      last_pushed_by_name: f.last_pushed_by_name ?? null,
-    });
-  }
-  return Array.from(byPath.values());
 }
 
 // Inline replacement for window.prompt on file creation -- the prompt is a

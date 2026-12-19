@@ -27,8 +27,14 @@ import { SOLO_USER } from "../apps/server/infra/schema.js";
 import { loadNodeDetail } from "../apps/server/domain/queries/node-detail.js";
 import { statusScanCentral } from "../apps/server/domain/sync/central/engine-central.js";
 import type { CentralClient } from "../apps/server/domain/sync/central/client.js";
-import { fileModifiedAt, type TreeFile } from "../apps/web/src/lib/file-tree.js";
-import type { NodeDetail, SyncStatusResponse } from "../apps/server/shared/api-types.js";
+import { fileModifiedAt, toTreeFiles, type TreeFile } from "../apps/web/src/lib/file-tree.js";
+import { parseServerTimestamp } from "../apps/web/src/lib/format.js";
+import type {
+  DetailFile,
+  NodeDetail,
+  SyncStatusFile,
+  SyncStatusResponse,
+} from "../apps/server/shared/api-types.js";
 
 const DISK_TIME = new Date("2026-03-04T05:06:07.000Z");
 const UNTRACKED_TIME = new Date("2026-02-01T10:00:00.000Z");
@@ -156,7 +162,12 @@ describe("central server: node detail carries the last push and the pusher's nam
     });
     assert.ok(detail);
     const byId = new Map(detail.files.map((f) => [f.id, f]));
-    assert.equal(byId.get(presentId)?.last_pushed_at, PUSHED_AT);
+    // libSQL returns the stored ISO text, Postgres a TIMESTAMPTZ rendered as
+    // "YYYY-MM-DD HH:MM:SS" (UTC): the instant is what must match.
+    assert.equal(
+      parseServerTimestamp(byId.get(presentId)?.last_pushed_at)?.getTime(),
+      Date.parse(PUSHED_AT),
+    );
     assert.equal(byId.get(presentId)?.last_pushed_by_name, "A");
     assert.equal(byId.get(goneId)?.last_pushed_at, null);
     assert.equal(byId.get(goneId)?.last_pushed_by_name, null);
@@ -217,9 +228,15 @@ describe("fileModifiedAt: what the file row shows", () => {
   });
 
   it("not on this device: the push time stands in, in a team workspace only", () => {
-    const f = file({ local_modified_at: null, last_pushed_at: PUSHED_AT });
+    const f = file({ local_modified_at: null, last_pushed_at: PUSHED_AT, disk_known: true });
     assert.equal(fileModifiedAt(f, "central"), PUSHED_AT);
     assert.equal(fileModifiedAt(f, "local"), null);
+  });
+
+  it("no scan has reported the file yet: nothing, not the push time", () => {
+    const f = file({ local_modified_at: null, last_pushed_at: PUSHED_AT });
+    assert.equal(fileModifiedAt(f, "central"), null);
+    assert.equal(fileModifiedAt({ ...f, disk_known: false }, "central"), null);
   });
 
   it("neither: nothing is shown", () => {
@@ -231,5 +248,84 @@ describe("fileModifiedAt: what the file row shows", () => {
     const f = file({ fileId: null, local_modified_at: UNTRACKED_TIME.toISOString() });
     assert.equal(fileModifiedAt(f, "local"), UNTRACKED_TIME.toISOString());
     assert.equal(fileModifiedAt(f, "central"), UNTRACKED_TIME.toISOString());
+  });
+});
+
+describe("toTreeFiles + fileModifiedAt: the push time stands in only once a scan says the file is not here", () => {
+  const detail = (over: Partial<DetailFile> = {}): DetailFile =>
+    ({
+      id: "F1",
+      filename: "a.md",
+      mime_type: null,
+      relative_path: "wip/a.md",
+      local_path: null,
+      last_pushed_at: PUSHED_AT,
+      last_pushed_by_name: "A",
+      ...over,
+    }) as DetailFile;
+  const status = (local_modified_at: string | null): Map<string, SyncStatusFile> =>
+    new Map([["F1", { file_id: "F1", local_modified_at } as SyncStatusFile]]);
+  const disk = DISK_TIME.toISOString();
+  // Expected values from issue #704 item 2: disk time; else, when the file
+  // is not on this device, the push time (team workspace only); else none.
+  // "Not on this device" is only known from a scan that reported the file.
+  const cases: Array<{
+    name: string;
+    status: Map<string, SyncStatusFile>;
+    file?: Partial<DetailFile>;
+    central: string | null;
+    local: string | null;
+  }> = [
+    { name: "status not loaded yet (empty map)", status: new Map(), central: null, local: null },
+    {
+      name: "status for another file only (this one not reported)",
+      status: new Map([["F2", { file_id: "F2", local_modified_at: disk } as SyncStatusFile]]),
+      central: null,
+      local: null,
+    },
+    { name: "scan: on disk", status: status(disk), central: disk, local: disk },
+    { name: "scan: not on this device", status: status(null), central: PUSHED_AT, local: null },
+    {
+      name: "scan: not on this device, never pushed",
+      status: status(null),
+      file: { last_pushed_at: null, last_pushed_by_name: null },
+      central: null,
+      local: null,
+    },
+    {
+      name: "status not loaded, never pushed",
+      status: new Map(),
+      file: { last_pushed_at: null, last_pushed_by_name: null },
+      central: null,
+      local: null,
+    },
+  ];
+  for (const c of cases) {
+    it(c.name, () => {
+      const [row] = toTreeFiles([detail(c.file)], [], c.status, null);
+      assert.ok(row);
+      assert.equal(fileModifiedAt(row, "central"), c.central);
+      assert.equal(fileModifiedAt(row, "local"), c.local);
+    });
+  }
+
+  it("an untracked file shows its disk time with no status entry at all", () => {
+    const [row] = toTreeFiles(
+      [],
+      [
+        {
+          relative_path: "wip/u.md",
+          filename: "u.md",
+          local_path: "/m/wip/u.md",
+          mime_type: null,
+          local_modified_at: UNTRACKED_TIME.toISOString(),
+        },
+      ],
+      new Map(),
+      null,
+    );
+    assert.ok(row);
+    assert.equal(fileModifiedAt(row, "central"), UNTRACKED_TIME.toISOString());
+    assert.equal(fileModifiedAt(row, "local"), UNTRACKED_TIME.toISOString());
   });
 });
