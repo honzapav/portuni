@@ -2,7 +2,7 @@ import { downloadFromRaw } from "./helpers/fake-central.js";
 import { TEST_BEARER, authFetch, useTestBearer } from "./helpers/auth.js";
 import { describe, it, before, after, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm, mkdir, writeFile, readFile } from "node:fs/promises";
+import { mkdtemp, rm, mkdir, writeFile, readFile, utimes } from "node:fs/promises";
 import { join, posix } from "node:path";
 import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
@@ -378,6 +378,35 @@ describe("agent router over HTTP", () => {
     };
     assert.equal(s2.untracked.length, 0);
     assert.equal(s2.files[0].sync_class, "clean");
+  });
+
+  it("GET /nodes/:id/sync-status carries each file's disk mtime; a file only on the remote has none (#704)", async () => {
+    await authFetch(`${base}/nodes/${NODE_ID}/mirror`, { method: "POST" });
+    const disk = new Date("2026-03-04T05:06:07.000Z");
+    const loose = join(mirrorRoot, "wip", "a.md");
+    await writeFile(loose, "hello agent");
+    await utimes(loose, disk, disk);
+
+    const s1 = (await (await authFetch(`${base}/nodes/${NODE_ID}/sync-status`)).json()) as {
+      untracked: Array<{ filename: string; local_modified_at: string | null }>;
+    };
+    assert.equal(s1.untracked[0].local_modified_at, disk.toISOString());
+
+    assert.equal((await authFetch(`${base}/nodes/${NODE_ID}/sync`, { method: "POST" })).status, 200);
+    // Only on the remote: registered on central, never on this device.
+    const remoteOnly = posix.join(NODE_ROOT, "wip/remote-only.md");
+    fake.bytes.set(remoteOnly, Buffer.from("from elsewhere"));
+    fake.records.set(remoteOnly, { id: "FREMOTE", filename: "remote-only.md", status: "wip" });
+
+    const s2 = (await (await authFetch(`${base}/nodes/${NODE_ID}/sync-status`)).json()) as {
+      files: Array<{ file_id: string; sync_class: string; local_modified_at: string | null }>;
+    };
+    const adopted = s2.files.find((f) => f.file_id !== "FREMOTE");
+    assert.equal(adopted?.sync_class, "clean");
+    assert.equal(adopted?.local_modified_at, disk.toISOString());
+    const pull = s2.files.find((f) => f.file_id === "FREMOTE");
+    assert.equal(pull?.sync_class, "pull");
+    assert.equal(pull?.local_modified_at, null);
   });
 
   it("GET /sync/pending aggregates across mirrors", async () => {

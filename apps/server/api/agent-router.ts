@@ -90,6 +90,7 @@ import {
   handleUpdateRunnerInstance,
 } from "./runners.js";
 import { mimeFor, localHashFor, PullDirtyLocalError } from "../domain/sync/engine.js";
+import { syncStatusPayload } from "../domain/sync/status-response.js";
 import { safeMirrorJoin, deriveLocalPath, type Section } from "../domain/sync/remote-path.js";
 import { getMirrorPath } from "../domain/sync/mirror-registry.js";
 import { transcriptHostLabel } from "../domain/runner/hosts.js";
@@ -103,8 +104,6 @@ import type {
   FileVersionResponse,
   NodeMirrorResponse,
   PreviewAssetResponse,
-  SyncStatusResponse,
-  UntrackedFile,
 } from "../shared/api-types.js";
 
 // A handful of device-local functions (readFileContent, writeFileContent,
@@ -331,49 +330,7 @@ export function createAgentRouter(client: CentralClient, opts?: AgentRouterOpts)
           nodeId,
           includeDiscovery: true,
         });
-        const tagged: SyncStatusResponse["files"] = [];
-        const push = (
-          arr: typeof result.clean,
-          cls: SyncStatusResponse["files"][number]["sync_class"],
-        ) => {
-          for (const e of arr) {
-            tagged.push({
-              file_id: e.file_id,
-              sync_class: cls,
-              local_hash: e.local_hash,
-              remote_hash: e.remote_hash,
-              last_synced_hash: e.last_synced_hash,
-              local_path: e.local_path,
-              remote_name: e.remote_name,
-              remote_path: e.remote_path,
-            });
-          }
-        };
-        push(result.clean, "clean");
-        push(result.push_candidates, "push");
-        push(result.pull_candidates, "pull");
-        push(result.conflicts, "conflict");
-        push(result.remote_missing, "remote_missing");
-        push(result.remote_error, "remote_error");
-        push(result.native, "native");
-        push(result.deleted_local, "deleted_local");
-        const untracked: UntrackedFile[] = result.new_local.map((u) => ({
-          relative_path: u.subpath
-            ? `${u.section}/${u.subpath}/${u.filename}`
-            : `${u.section}/${u.filename}`,
-          section: u.section,
-          subpath: u.subpath,
-          filename: u.filename,
-          local_path: u.local_path,
-          mime_type: mimeFor(u.filename),
-        }));
-        const watcherErrors = getWatcherErrors(nodeId);
-        const payload: SyncStatusResponse = {
-          files: tagged,
-          untracked,
-          ...(watcherErrors.length > 0 ? { watcher_errors: watcherErrors } : {}),
-        };
-        respondJson(res, 200, payload);
+        respondJson(res, 200, syncStatusPayload(nodeId, result, result.new_local));
       } catch (err) {
         if (respondCentral404(res, err)) return true;
         respondError(res, `GET /nodes/${nodeId}/sync-status`, err);

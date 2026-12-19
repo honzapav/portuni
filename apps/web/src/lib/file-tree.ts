@@ -20,7 +20,21 @@ export type TreeFile = {
   // The folder the file still sits in today when a plan moves it elsewhere
   // (applyPlan's output, #447); absent or null when nothing is planned.
   planned_from?: string | null;
+  // The on-disk mtime from sync-status (ISO); null when not on this device.
+  local_modified_at?: string | null;
+  // From node detail: the last push to the remote and who made it. Null in
+  // a personal workspace, which has no remote.
+  last_pushed_at?: string | null;
+  last_pushed_by_name?: string | null;
 };
+
+// The "last modified" a file row shows: the disk's mtime, else (team
+// workspace only, for a file not on this device) the last push, else none.
+export function fileModifiedAt(f: TreeFile, mode: "central" | "local"): string | null {
+  if (f.local_modified_at) return f.local_modified_at;
+  if (mode === "central" && f.last_pushed_at) return f.last_pushed_at;
+  return null;
+}
 
 export type TreeNode = {
   name: string;

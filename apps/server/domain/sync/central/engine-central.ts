@@ -22,6 +22,8 @@ import { homedir } from "node:os";
 import type { CentralClient } from "./client.js";
 import { CentralHttpError } from "./client.js";
 import {
+  diskModifiedAt,
+  localFileFacts,
   localHashFor,
   cleanupDeletedRemote,
   indexEntriesByLocalPath,
@@ -237,9 +239,17 @@ async function classifyRecord(
     class: "clean",
   };
 
-  if (rec.is_native_format) return { bucket: "native", entry: { ...base, class: "native" } };
+  if (rec.is_native_format) {
+    return {
+      bucket: "native",
+      entry: { ...base, class: "native", local_modified_at: await diskModifiedAt(localPath) },
+    };
+  }
   if (!ctx.si.remote_name || !rec.remote_path) {
-    return { bucket: "remote_error", entry: { ...base, class: "remote_error" } };
+    return {
+      bucket: "remote_error",
+      entry: { ...base, class: "remote_error", local_modified_at: await diskModifiedAt(localPath) },
+    };
   }
 
   const state = await getFileState(rec.id);
@@ -267,8 +277,10 @@ async function classifyRecord(
   // One read. The local hash is always stat-guarded (localHashFor rehashes
   // only when mtime/size moved), so there is no cheap-vs-correct choice to
   // make here -- see the note on the removal of the `fast` parameter.
-  const localHash = localPath ? await localHashFor(localPath, rec.id, remoteHash) : null;
+  const facts = localPath ? await localFileFacts(localPath, rec.id, remoteHash) : null;
+  const localHash = facts?.hash ?? null;
   base.local_hash = localHash;
+  base.local_modified_at = facts?.modifiedAt ?? null;
   base.remote_hash = remoteHash;
 
   const remoteExists = treatAsExisting(knowledge);
@@ -471,6 +483,7 @@ async function walkUntracked(
       // instead of reading every loose file on each UI poll.
       try {
         const hash = withHash ? await sha256File(p) : "";
+        const st = await statForCache(p);
         out.push({
           node_id: ctx.si.node.id,
           local_path: p,
@@ -478,6 +491,7 @@ async function walkUntracked(
           subpath: sub.subpath,
           filename: sub.filename,
           hash,
+          local_modified_at: new Date(st.mtime).toISOString(),
         });
       } catch {
         /* unreadable -- skip, matching walkMirror's behavior */

@@ -6,6 +6,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { loadShowtimeEnabled } from "../lib/settings";
+import { formatDateTime, formatRelative, parseServerTimestamp } from "../lib/format";
+import { useLocale } from "../lib/use-locale";
+import { useMinuteNow } from "../lib/use-minute-now";
 import { isShowtimePath, showtimeInstalled } from "../lib/showtime";
 import { newFileMenu } from "../lib/new-file-menu";
 import {
@@ -69,6 +72,7 @@ import { Trans, useTranslation } from "react-i18next";
 import {
   aggregateFolderSync,
   buildFileTree,
+  fileModifiedAt,
   folderSyncTitle,
   type FolderSyncState,
   isSectionRoot,
@@ -141,6 +145,7 @@ export function toTreeFiles(
       mime_type: u.mime_type,
       fileId: null,
       local_path: u.local_path,
+      local_modified_at: u.local_modified_at ?? null,
     });
   }
   for (const f of files) {
@@ -157,6 +162,9 @@ export function toTreeFiles(
       mime_type: f.mime_type,
       fileId: f.id,
       local_path: localPath,
+      local_modified_at: st?.local_modified_at ?? null,
+      last_pushed_at: f.last_pushed_at ?? null,
+      last_pushed_by_name: f.last_pushed_by_name ?? null,
     });
   }
   return Array.from(byPath.values());
@@ -1689,12 +1697,13 @@ function FileRow({
                     ? t(($) => $.row.open_in_editor)
                     : t(($) => $.row.not_editable)
               }
-              className="min-w-0 justify-start font-normal text-[var(--color-text)]"
+              className="min-w-0 shrink justify-start font-normal text-[var(--color-text)]"
               style={busy ? { opacity: 0.5 } : undefined}
             >
               <span className="truncate">{f.filename}</span>
             </Button>
           )}
+          {!renaming && <ModifiedAt at={fileModifiedAt(f, isCentralMode ? "central" : "local")} />}
           {f.local_path && (
             <span className="opacity-0 group-hover:opacity-100">
               <CopyPathButton value={f.local_path} title={t(($) => $.row.copy_path)} />
@@ -1735,7 +1744,7 @@ function FileRow({
           ) : planned !== null ? (
             <PlanBadge kind="move" />
           ) : badges.syncStatus && sync ? (
-            <SyncStatusBadge sync={sync} />
+            <SyncStatusBadge sync={sync} file={f} />
           ) : (
             badges.missing && (
               <Badge
@@ -2096,16 +2105,48 @@ export function NoMirrorBanner({
   );
 }
 
-function SyncStatusBadge({ sync }: { sync: SyncStatusFile }) {
+// The row's "last modified", dim beside the name; the exact time is the
+// tooltip.
+function ModifiedAt({ at }: { at: string | null }) {
+  const locale = useLocale();
+  const now = useMinuteNow();
+  const date = parseServerTimestamp(at);
+  if (!date) return null;
+  return (
+    <span
+      title={formatDateTime(locale, date)}
+      className="shrink-0 text-[11px] whitespace-nowrap text-[var(--color-text-dim)]"
+    >
+      {formatRelative(locale, date.getTime(), now)}
+    </span>
+  );
+}
+
+function SyncStatusBadge({ sync, file }: { sync: SyncStatusFile; file: TreeFile }) {
   const { t } = useTranslation("files");
+  const locale = useLocale();
   const cssVar = syncCssVar(sync.sync_class);
-  const tip = [
-    `class: ${sync.sync_class}`,
-    sync.local_hash ? `local: ${sync.local_hash.slice(0, 8)}` : null,
-    sync.remote_hash ? `remote: ${sync.remote_hash.slice(0, 8)}` : null,
+  const hashes = [
+    sync.local_hash ? t(($) => $.sync_tip.hash_local, { hash: sync.local_hash.slice(0, 8) }) : null,
+    sync.remote_hash ? t(($) => $.sync_tip.hash_remote, { hash: sync.remote_hash.slice(0, 8) }) : null,
     sync.last_synced_hash
-      ? `synced: ${sync.last_synced_hash.slice(0, 8)}`
+      ? t(($) => $.sync_tip.hash_synced, { hash: sync.last_synced_hash.slice(0, 8) })
       : null,
+  ].filter((h) => h !== null);
+  const modifiedHere = sync.local_modified_at ?? file.local_modified_at ?? null;
+  const pushedAt = file.last_pushed_at ?? null;
+  const pushedBy = file.last_pushed_by_name ?? null;
+  const tip = [
+    t(($) => $.sync_tip.state, { state: SYNC_LABEL[sync.sync_class](t) }),
+    modifiedHere
+      ? t(($) => $.sync_tip.modified_here, { at: formatDateTime(locale, modifiedHere) })
+      : t(($) => $.sync_tip.not_here),
+    pushedAt
+      ? pushedBy
+        ? t(($) => $.sync_tip.pushed_by, { at: formatDateTime(locale, pushedAt), name: pushedBy })
+        : t(($) => $.sync_tip.pushed, { at: formatDateTime(locale, pushedAt) })
+      : t(($) => $.sync_tip.never_pushed),
+    hashes.length > 0 ? t(($) => $.sync_tip.hashes, { hashes: hashes.join(" · ") }) : null,
   ]
     .filter(Boolean)
     .join("\n");

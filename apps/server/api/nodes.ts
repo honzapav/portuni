@@ -24,7 +24,7 @@ import {
 import { listUntrackedLocal } from "../domain/sync/discover-local.js";
 import { remoteSweep } from "../domain/sync/remote-sweep.js";
 import { runNodeSync } from "../domain/sync/sync-run.js";
-import { mimeFor } from "../domain/sync/engine.js";
+import { syncStatusPayload } from "../domain/sync/status-response.js";
 import { createNodeInternal, updateNodeInternal, NodeVisibilityManagedError } from "../domain/nodes.js";
 import { moveNodeToOrganization, EdgeError, EDGE_ERROR_STATUS } from "../domain/edges.js";
 import { loadNodeDetail } from "../domain/queries/node-detail.js";
@@ -35,9 +35,7 @@ import {
 import type {
   NodeConfigBatchResponse,
   NodeDetail,
-  SyncStatusResponse,
   SyncWatchResponse,
-  UntrackedFile,
 } from "../shared/api-types.js";
 import { isLocalWorkspace } from "../infra/server-config.js";
 import { remoteWatchStatus } from "../domain/sync/remote-watch-status.js";
@@ -357,61 +355,8 @@ export async function handleSyncStatus(
       nodeId,
       includeDiscovery: false,
     });
-    const tagged: Array<{
-      file_id: string;
-      sync_class: SyncStatusResponse["files"][number]["sync_class"];
-      local_hash: string | null;
-      remote_hash: string | null;
-      last_synced_hash: string | null;
-      local_path: string | null;
-      remote_name: string | null;
-      remote_path: string | null;
-    }> = [];
-    const push = (
-      arr: typeof result.clean,
-      cls: SyncStatusResponse["files"][number]["sync_class"],
-    ) => {
-      for (const e of arr) {
-        tagged.push({
-          file_id: e.file_id,
-          sync_class: cls,
-          local_hash: e.local_hash,
-          remote_hash: e.remote_hash,
-          last_synced_hash: e.last_synced_hash,
-          local_path: e.local_path,
-          remote_name: e.remote_name,
-          remote_path: e.remote_path,
-        });
-      }
-    };
-    push(result.clean, "clean");
-    push(result.push_candidates, "push");
-    push(result.pull_candidates, "pull");
-    push(result.conflicts, "conflict");
-    push(result.remote_missing, "remote_missing");
-    push(result.remote_error, "remote_error");
-    push(result.native, "native");
-    push(result.deleted_local, "deleted_local");
-    const untrackedRaw = await listUntrackedLocal(getDb(), { userId: identity.userId, nodeId });
-    const untracked: UntrackedFile[] = untrackedRaw.map((u) => ({
-      relative_path: u.subpath
-        ? `${u.section}/${u.subpath}/${u.filename}`
-        : `${u.section}/${u.filename}`,
-      section: u.section,
-      subpath: u.subpath,
-      filename: u.filename,
-      local_path: u.local_path,
-      mime_type: mimeFor(u.filename),
-    }));
-    // #202: only present when this node has ever had a watcher error
-    // tracked, so a node with none sees no shape change.
-    const watcherErrors = getWatcherErrors(nodeId);
-    const payload: SyncStatusResponse = {
-      files: tagged,
-      untracked,
-      ...(watcherErrors.length > 0 ? { watcher_errors: watcherErrors } : {}),
-    };
-    respondJson(res, 200, payload);
+    const untracked = await listUntrackedLocal(getDb(), { userId: identity.userId, nodeId });
+    respondJson(res, 200, syncStatusPayload(nodeId, result, untracked));
   } catch (err) {
     respondError(res, `${req.method} /nodes/${nodeId}/sync-status`, err);
   }

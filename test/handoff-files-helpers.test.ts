@@ -14,6 +14,8 @@ function file(overrides: Partial<DetailFile> & { id: string; relative_path: stri
     local_path: null,
     relative_path: overrides.relative_path,
     mime_type: "text/markdown",
+    last_pushed_at: null,
+    last_pushed_by_name: null,
   };
 }
 
