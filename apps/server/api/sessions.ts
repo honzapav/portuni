@@ -14,6 +14,7 @@
 //                                                      mirror's handoff file and the content
 //                                                      store's inline summary -- are the device's
 //   GET   /sessions/:id/signals            read    -> restart indicator (run age, read/write set)
+//   GET   /sessions/:id/context            read    -> the context ring's panel (breakdown, plan limits)
 //   GET   /sessions/:id/scope              read    -> central record half (#427): the session's
 //                                                      read/write set by node id, for the sync
 //                                                      agent's own server-side suspend
@@ -105,6 +106,7 @@ import { EFFORT_LEVELS, type QuestionDecision } from "../domain/runner/types.js"
 import { SESSION_STATES, type SessionRow, type SessionState } from "../shared/types.js";
 import { LOCALES } from "../shared/i18n/config.js";
 import type {
+  SessionContextPart,
   SessionResumeInfo,
   SessionScopeRecord,
   SessionSummary,
@@ -627,6 +629,36 @@ export async function handleGetSessionSignals(
     respondJson(res, 200, signals);
   } catch (err) {
     respondError(res, `${req.method} /sessions/${sessionId}/signals`, err);
+  }
+}
+
+// `?part=breakdown|limits` reads one half alone; anything else reads both.
+export function sessionContextPart(url: URL): SessionContextPart | undefined {
+  const part = url.searchParams.get("part");
+  return part === "breakdown" || part === "limits" ? part : undefined;
+}
+
+// The context ring's panel (GET /sessions/:id/context): the live run's
+// context by category, the last counters and the account's plan limits.
+// Owner-only like every thread read; it reads, never acts, so a viewer's
+// read tier is enough.
+export async function handleGetSessionContext(
+  req: IncomingMessage,
+  res: ServerResponse,
+  identity: RequestIdentity,
+  sessionId: string,
+  url: URL,
+): Promise<void> {
+  try {
+    if (!(await guardSessionAccess(res, getDb(), identity, sessionId, "read"))) return;
+    const context = await getSessionRuntime().sessionContext(sessionId, sessionContextPart(url));
+    if (!context) {
+      respondApiError(res, 404, "SESSION_NOT_FOUND", "session not found");
+      return;
+    }
+    respondJson(res, 200, context);
+  } catch (err) {
+    respondError(res, `${req.method} /sessions/${sessionId}/context`, err);
   }
 }
 

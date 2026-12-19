@@ -400,7 +400,16 @@ system line with the text under it, not as the agent's reply. The header shows t
 state and, once the run has reported, a context ring with the share of the
 model's window in use (the main agent's context only: a subagent the
 agent starts has a window of its own and never moves the ring); from 80 % it turns amber and "Continue in a new
-thread" becomes the primary button. While the agent works on a turn,
+thread" becomes the primary button. Hovering the ring shows the token counts; clicking it
+opens a panel with what the context holds by category (system prompt,
+tools, MCP tools, messages, free space, as the runner's `/context`
+reports them) and the plan's limits: the 5-hour and 7-day windows, how
+much of each is used and when it resets. Opening the panel never starts a
+turn. The breakdown needs the thread running on this device; otherwise the
+panel shows the last known numbers and says why (for a thread on another
+device it names that device). With a login where plan limits do not apply
+(an API key, a cloud provider) the limits part is not shown; when they
+cannot be loaded the panel says so and shows the rest. While the agent works on a turn,
 the transcript always shows what is happening: streaming text, the tool
 that is running, or a "Starting… / Thinking… / Continuing…" line with a
 counter; between turns it shows nothing. A subagent's own messages stay
@@ -428,6 +437,9 @@ the transcript is not on this device, and with `SESSION_STATE_CHANGED`
 when the body's optional `expect_state` no longer matches the thread's
 state — the Threads-tab row sends the state it showed, so a click on a
 row that another window reopened meanwhile ends nothing), `POST /sessions/:id/close`, `GET /sessions/:id/signals`,
+`GET /sessions/:id/context` (the context ring's panel: the live run's
+context by category, the last known counters and the plan limits, read
+on the device without a model turn),
 `GET /sessions/:id/scope` (the session's read and write set by node id,
 the same two sets the written summary lists), and
 `GET /sessions/:id/events?after&limit` for the canonical event log the

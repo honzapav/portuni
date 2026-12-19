@@ -89,9 +89,34 @@
     "submit": "Odeslat"
   },
   "context": {
+    "breakdown": {
+      "buffer": "Rezerva pro automatické zhuštění",
+      "deferred": "{{name}} (nenačteno)",
+      "elsewhere": "Vlákno běží na zařízení {{host}}; jeho rozpad a limity plánu se čtou tam.",
+      "failed": "Běžící vlákno kontext nenahlásilo. Toto jsou poslední známá čísla.",
+      "free": "Volné místo",
+      "no_run": "Rozpad podle kategorií se čte z běžícího vlákna. Toto jsou poslední známá čísla.",
+      "title": "Kontext podle kategorií",
+      "unsupported": "Tento runner rozpad kontextu podle kategorií nehlásí."
+    },
     "cache": "Cache",
     "input": "Vstup",
+    "limits": {
+      "failed": "Limity plánu se nepodařilo načíst.",
+      "five_hour": "Pětihodinové okno",
+      "model": "7 dní, {{model}}",
+      "resets": "Obnoví se {{time}}",
+      "seven_day": "Sedmidenní okno",
+      "seven_day_oauth_apps": "7 dní, připojené aplikace",
+      "seven_day_opus": "7 dní, Opus",
+      "seven_day_sonnet": "7 dní, Sonnet",
+      "title": "Limity plánu"
+    },
     "output": "Výstup",
+    "panel": {
+      "failed": "Podrobnosti se nepodařilo načíst: {{error}}",
+      "loading": "Načítání…"
+    },
     "percent": "{{percent}} %",
     "ring_label": "Využití kontextového okna",
     "tokens_one": "{{tokens}} token",

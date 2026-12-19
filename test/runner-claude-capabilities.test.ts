@@ -193,6 +193,157 @@ describe("Claude adapter capabilities()", () => {
   });
 });
 
+// Each row: two instance envs, and whether the CLI would use the same login
+// with both (the CLI's own auth precedence: CLAUDE_CONFIG_DIR, an API key or
+// token, a cloud-provider switch, a base URL each select a different one;
+// the default config dir named explicitly is the unset case, see buildEnv).
+const HOME = process.env.HOME ?? "/home/x";
+const LOGIN_ROWS: Array<[string, Record<string, string>, Record<string, string>, boolean]> = [
+  ["both default", {}, {}, true],
+  ["same config dir", { CLAUDE_CONFIG_DIR: "/cfg/a" }, { CLAUDE_CONFIG_DIR: "/cfg/a" }, true],
+  ["the default dir named explicitly", {}, { CLAUDE_CONFIG_DIR: `${HOME}/.claude` }, true],
+  ["another config dir", {}, { CLAUDE_CONFIG_DIR: "/cfg/b" }, false],
+  ["an API key", {}, { ANTHROPIC_API_KEY: "sk-test" }, false],
+  ["two API keys", { ANTHROPIC_API_KEY: "sk-1" }, { ANTHROPIC_API_KEY: "sk-2" }, false],
+  ["an auth token", {}, { ANTHROPIC_AUTH_TOKEN: "tok" }, false],
+  ["an OAuth token", {}, { CLAUDE_CODE_OAUTH_TOKEN: "oauth" }, false],
+  ["Bedrock", {}, { CLAUDE_CODE_USE_BEDROCK: "1" }, false],
+  ["Vertex", {}, { CLAUDE_CODE_USE_VERTEX: "1" }, false],
+  ["a base URL", {}, { ANTHROPIC_BASE_URL: "https://proxy.example" }, false],
+  ["same config dir, one with an API key", { CLAUDE_CONFIG_DIR: "/cfg/a" }, { CLAUDE_CONFIG_DIR: "/cfg/a", ANTHROPIC_API_KEY: "k" }, false],
+  ["a Portuni key only", {}, { PORTUNI_TOKEN: "x" }, true],
+];
+
+describe("Claude adapter capabilities() per login", () => {
+  for (const [name, a, b, same] of LOGIN_ROWS) {
+    it(`${name}: ${same ? "one probe" : "a probe each"}`, async () => {
+      const fake = probeQuery({
+        usage: async () => ({ rate_limits_available: true, rate_limits: { five_hour: { utilization: 42, resets_at: null } } }),
+      });
+      const adapter = createClaudeAdapter({ query: fake.query, resolveExecutable: async () => null });
+      await adapter.capabilities?.({ instanceEnv: a, maxAgeMs: 60_000 });
+      await adapter.capabilities?.({ instanceEnv: b, maxAgeMs: 60_000 });
+      assert.equal(fake.calls.length, same ? 1 : 2);
+    });
+  }
+
+  it("an API-key instance after the subscription login gets its own limits, not the subscription's", async () => {
+    const fake = probeQuery({});
+    const query = ((params: { prompt: unknown; options?: Options }) => {
+      const apiKey = params.options?.env?.ANTHROPIC_API_KEY !== undefined;
+      const inner = probeQuery({
+        usage: async () =>
+          apiKey
+            ? { rate_limits_available: false, rate_limits: null }
+            : { rate_limits_available: true, rate_limits: { five_hour: { utilization: 42, resets_at: null } } },
+      });
+      fake.calls.push(params.options ?? {});
+      return inner.query(params);
+    }) as typeof fake.query;
+    const adapter = createClaudeAdapter({ query, resolveExecutable: async () => null });
+    const sub = await adapter.capabilities?.({ instanceEnv: {}, maxAgeMs: 60_000 });
+    assert.equal(sub?.limits?.available, true);
+    const key = await adapter.capabilities?.({ instanceEnv: { ANTHROPIC_API_KEY: "sk-test" }, maxAgeMs: 60_000 });
+    assert.equal(fake.calls.length, 2);
+    assert.deepEqual(key?.limits, { available: false, windows: [] });
+  });
+});
+
+describe("Claude adapter capabilities({ maxAgeMs })", () => {
+  it("waits for a fresh answer when the cached one is older, or its limits could not be read", async () => {
+    let clock = 1_000;
+    let utilization = 5;
+    let usageFails = false;
+    const fake = probeQuery({
+      usage: async () => {
+        if (usageFails) throw new Error("usage endpoint unavailable");
+        return { rate_limits_available: true, rate_limits: { five_hour: { utilization, resets_at: null } } };
+      },
+    });
+    const adapter = createClaudeAdapter({ query: fake.query, resolveExecutable: async () => null, now: () => clock });
+    await adapter.capabilities?.({ instanceEnv: {} });
+    utilization = 30;
+    clock += 30;
+    const young = await adapter.capabilities?.({ instanceEnv: {}, maxAgeMs: 60 });
+    assert.equal(young?.limits?.windows[0].utilization, 5, "young enough: the cached answer");
+    assert.equal(fake.calls.length, 1);
+    clock += 31;
+    const fresh = await adapter.capabilities?.({ instanceEnv: {}, maxAgeMs: 60 });
+    assert.equal(fresh?.limits?.windows[0].utilization, 30, "older: the new answer, waited for");
+    assert.equal(fake.calls.length, 2);
+
+    usageFails = true;
+    clock += 61;
+    assert.equal((await adapter.capabilities?.({ instanceEnv: {}, maxAgeMs: 60 }))?.limits, null);
+    usageFails = false;
+    utilization = 50;
+    const again = await adapter.capabilities?.({ instanceEnv: {}, maxAgeMs: 60 });
+    assert.equal(again?.limits?.windows[0].utilization, 50, "a failed limits read is not served again");
+    assert.equal(fake.calls.length, 4);
+  });
+});
+
+describe("Claude run handle contextUsage()", () => {
+  it("asks the live query for the summary breakdown, without a turn", async () => {
+    const asked: Array<{ detail?: string } | undefined> = [];
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const prompts: string[] = [];
+    const query = ((params: { prompt: unknown; options?: Options }) => {
+      const prompt = params.prompt as AsyncIterable<SDKUserMessage>;
+      void (async () => {
+        for await (const m of prompt) prompts.push(typeof m.message.content === "string" ? m.message.content : "");
+      })();
+      async function* gen(): AsyncGenerator<SDKMessage, void> {
+        await held;
+        yield* [];
+      }
+      return queryFrom(gen(), {
+        supportedModels: async () => [],
+        mcpServerStatus: async () => [],
+        getContextUsage: (async (opts?: { detail?: "summary" | "full" }) => {
+          asked.push(opts);
+          return {
+            categories: [
+              { name: "Messages", tokens: 900, color: "x", kind: "used" },
+              { name: "Free space", tokens: 100, color: "x", kind: "free" },
+            ],
+            totalTokens: 900,
+            maxTokens: 1_000,
+            model: "m",
+          };
+        }) as Query["getContextUsage"],
+      });
+    }) satisfies typeof import("@anthropic-ai/claude-agent-sdk").query;
+    const adapter = createClaudeAdapter({ query, resolveExecutable: async () => null, portuniOrigins: () => [] });
+    let ended: () => void = () => undefined;
+    const done = new Promise<void>((resolve) => {
+      ended = resolve;
+    });
+    const handle = await adapter.start(makeRunStart("hi"), (e) => {
+      if ("kind" in e && e.kind === "run_ended") ended();
+    });
+    const breakdown = await handle.contextUsage?.();
+    assert.deepEqual(asked, [{ detail: "summary" }]);
+    assert.deepEqual(breakdown, {
+      categories: [
+        { name: "Messages", tokens: 900, kind: "used" },
+        { name: "Free space", tokens: 100, kind: "free" },
+      ],
+      total_tokens: 900,
+      max_tokens: 1_000,
+      model: "m",
+    });
+    assert.deepEqual(prompts, ["hi"], "the brief is the only message; the read sent none");
+    release();
+    await done;
+    await handle.close();
+    await assert.rejects(() => handle.contextUsage!(), /ended/);
+  });
+});
+
 // --- command output in a run ----------------------------------------------
 
 function makeRunStart(brief: string): RunStart {

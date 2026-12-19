@@ -69,6 +69,7 @@ import {
   ResumeInfoBatchBody,
   resumeInfoBatch,
   sessionResumeInfoPayload,
+  sessionContextPart,
 } from "./sessions.js";
 import { respondSessionRefusal } from "./session-refusals.js";
 import type { SessionRuntime } from "../domain/runner/session-runtime.js";
@@ -800,6 +801,27 @@ export function createAgentRouter(client: CentralClient, opts?: AgentRouterOpts)
         respondJson(res, 200, signals);
       } catch (err) {
         respondError(res, `GET /sessions/${sessionId}/signals`, err);
+      }
+      return true;
+    }
+
+    // The context ring's panel. The record comes from central, so a thread
+    // central does not return to this user is the access rule's 404; a
+    // thread another device drives answers its last counters and names
+    // that device.
+    const sessionContextMatch = pathname.match(/^\/sessions\/([^/]+)\/context$/);
+    if (sessionContextMatch && method === "GET") {
+      const sessionId = decodeURIComponent(sessionContextMatch[1]);
+      try {
+        const context = await sessionRuntime.sessionContext(sessionId, sessionContextPart(url));
+        if (!context) {
+          respondApiError(res, 404, "SESSION_NOT_FOUND", "session not found");
+          return true;
+        }
+        respondJson(res, 200, context);
+      } catch (err) {
+        if (respondCentral404(res, err)) return true;
+        respondError(res, `GET /sessions/${sessionId}/context`, err);
       }
       return true;
     }

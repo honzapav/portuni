@@ -37,6 +37,8 @@ export type {
   SessionState,
   SessionSummary,
   SessionResumeInfo,
+  SessionContextInfo,
+  SessionContextPart,
   SessionRunRow,
   SessionEventRow,
   RunEndReason,

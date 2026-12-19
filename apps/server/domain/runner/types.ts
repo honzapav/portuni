@@ -6,7 +6,7 @@
 // issues land (#318 adds them); for now it holds only what the storage layer
 // (store.ts) needs to type and cap event payloads.
 
-import type { RunnerCapabilitiesInfo } from "../../shared/api-types.js";
+import type { RunnerCapabilitiesInfo, RunnerContextBreakdownInfo } from "../../shared/api-types.js";
 import type { ModelDescriptionCode } from "../../shared/chat-event-codes.js";
 import type { CanonicalEvent, QuestionDecision } from "../../shared/session-events.js";
 
@@ -98,6 +98,8 @@ export interface RunnerDefaultsInput {
 // /runners/:runner/capabilities); the wire shape is the shared one.
 export type RunnerCapabilities = RunnerCapabilitiesInfo;
 
+export type RunnerContextBreakdown = RunnerContextBreakdownInfo;
+
 export interface RunStart {
   sessionId: string;
   runId: string;
@@ -157,6 +159,9 @@ export interface RunHandle {
   // own default. Reasoning effort has no equivalent live setter (SDK
   // limitation); it only ever applies from the next run.
   setModel(model: string | null): Promise<void>;
+  // What the live run's context holds by category, read without a model
+  // turn. A runner without it cannot tell.
+  contextUsage?(): Promise<RunnerContextBreakdown>;
   agentSessionId(): string | null;
   // The runner's own child process id, or null when the adapter has none
   // (the fake adapter, or a real one that hasn't captured it yet) -- the
@@ -187,5 +192,8 @@ export interface RunnerAdapter {
   // The instance's slash commands, skills, account and plan limits, read
   // without a model turn (it may start the runner to ask). A runner without
   // it offers no commands.
-  capabilities?(input: { instanceEnv: Readonly<Record<string, string>> }): Promise<RunnerCapabilities>;
+  // `maxAgeMs` asks for an answer no older than that (the context ring's
+  // panel shows the plan limits as they are now); left out, a cached
+  // answer may be served while a fresh one is read.
+  capabilities?(input: { instanceEnv: Readonly<Record<string, string>>; maxAgeMs?: number }): Promise<RunnerCapabilities>;
 }

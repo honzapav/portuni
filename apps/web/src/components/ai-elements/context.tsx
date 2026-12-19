@@ -22,6 +22,8 @@
 // bare count; the trigger text is the `label` prop, formatted by
 // lib/context-ring.ts, not an en-US percent; `"use client"` removed.
 // The icon's and the usage rows' labels come from the `chat` catalog (#536).
+// `ContextTriggerButton` is the trigger's button on its own, so a click can
+// open a panel of its own while the hover card stays.
 
 import { Button } from "@/components/ui/button";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
@@ -118,19 +120,19 @@ const ContextIcon = () => {
 
 export type ContextTriggerProps = ComponentProps<typeof Button>;
 
-export const ContextTrigger = ({ children, ...props }: ContextTriggerProps) => {
+export const ContextTriggerButton = (props: ContextTriggerProps) => {
   const { label } = useContextValue();
   return (
-    <HoverCardTrigger asChild>
-      {children ?? (
-        <Button type="button" variant="ghost" {...props}>
-          <span className="font-medium">{label}</span>
-          <ContextIcon />
-        </Button>
-      )}
-    </HoverCardTrigger>
+    <Button type="button" variant="ghost" {...props}>
+      <span className="font-medium">{label}</span>
+      <ContextIcon />
+    </Button>
   );
 };
+
+export const ContextTrigger = ({ children, ...props }: ContextTriggerProps) => (
+  <HoverCardTrigger asChild>{children ?? <ContextTriggerButton {...props} />}</HoverCardTrigger>
+);
 
 export type ContextContentProps = ComponentProps<typeof HoverCardContent>;
 

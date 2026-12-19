@@ -139,7 +139,10 @@ import {
   ContextInputUsage,
   ContextOutputUsage,
   ContextTrigger,
+  ContextTriggerButton,
 } from "@/components/ai-elements/context";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { ContextPanel } from "./ContextPanel";
 import {
   ChainOfThought,
   ChainOfThoughtContent,
@@ -508,6 +511,16 @@ export default function SessionChat({
   // is here, else the summary's counters (a list row, a reload before the
   // replay). Absent entirely for a draft or a session that never reported.
   const liveUsage = useMemo(() => latestContextUsage(events), [events]);
+  // The ring's hover card is the quick preview, a click opens the panel;
+  // the card closes while the panel is open so the two never overlap.
+  const [contextPanelOpen, setContextPanelOpen] = useState(false);
+  const [contextHoverOpen, setContextHoverOpen] = useState(false);
+  const toggleContextPanel = (open: boolean) => {
+    // Radix reports a hover card's close only when it differs from the
+    // controlled value, so the card is closed here, not merely hidden.
+    if (open) setContextHoverOpen(false);
+    setContextPanelOpen(open);
+  };
 
   // #492: one answer per question -- a second click or Enter while the
   // first is on its way is dropped, not sent into a NO_PENDING_QUESTION.
@@ -844,7 +857,10 @@ export default function SessionChat({
           ) : (
             <>
               {ring && (
+                <Popover open={contextPanelOpen} onOpenChange={toggleContextPanel}>
                 <Context
+                  open={contextHoverOpen}
+                  onOpenChange={(open) => setContextHoverOpen(open && !contextPanelOpen)}
                   usedTokens={ring.used}
                   maxTokens={ring.max}
                   label={ring.label}
@@ -854,11 +870,15 @@ export default function SessionChat({
                       : undefined
                   }
                 >
-                  <ContextTrigger
-                    className="mr-1 h-7 gap-1.5 px-1.5 text-[12px]"
-                    style={{ color: ring.warn ? "var(--color-node-process)" : "var(--color-text-dim)" }}
-                    title={t(($) => $.context.ring_label)}
-                  />
+                  <ContextTrigger>
+                    <PopoverTrigger asChild>
+                      <ContextTriggerButton
+                        className="mr-1 h-7 gap-1.5 px-1.5 text-[12px]"
+                        style={{ color: ring.warn ? "var(--color-node-process)" : "var(--color-text-dim)" }}
+                        title={t(($) => $.context.ring_label)}
+                      />
+                    </PopoverTrigger>
+                  </ContextTrigger>
                   <ContextContent align="end">
                     <ContextContentHeader />
                     {liveUsage && (
@@ -869,7 +889,11 @@ export default function SessionChat({
                       </ContextContentBody>
                     )}
                   </ContextContent>
+                  <PopoverContent align="end" className="w-80 gap-0 overflow-hidden p-0">
+                    <ContextPanel sessionId={session.id} open={contextPanelOpen} />
+                  </PopoverContent>
                 </Context>
+                </Popover>
               )}
               <HeaderIcon onClick={startRename} disabled={actionPending !== null} title={t(($) => $.header.rename)}>
                 <Pencil />

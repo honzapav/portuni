@@ -244,7 +244,7 @@ export function minScopeForRoute(method: string, pathname: string): GlobalScope 
   // Removes a draft only (#374) -- sessionAccess's "message" tier further
   // scopes this to the draft's own owner inside the handler.
   if (/^\/sessions\/[^/]+$/.test(pathname) && m === "DELETE") return "write";
-  if (/^\/sessions\/[^/]+\/(resume-info|signals|scope)$/.test(pathname) && m === "GET") return "read";
+  if (/^\/sessions\/[^/]+\/(resume-info|signals|scope|context)$/.test(pathname) && m === "GET") return "read";
   if (/^\/sessions\/[^/]+\/questions\/[^/]+$/.test(pathname) && m === "POST") return "write";
   // The single-session POST verbs, all at the write tier: state, a
   // message, the model/effort override, rename, #645's runner-defaults (a
