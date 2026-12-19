@@ -18,6 +18,7 @@ import {
   type User,
 } from "../api";
 import {
+  fetchRunnerCapabilities,
   fetchRunnerDefaults,
   fetchRunnerModels,
   listRunnerInstances,
@@ -43,14 +44,20 @@ export const accountUsersResource = createResource<AccountUser[]>(fetchAccountUs
 
 export const runnersResource = createResource<RunnerInfo[]>(listRunners);
 export const runnerInstancesResource = createResource<RunnerInstanceSummary[]>(listRunnerInstances);
-export const { runnerModels, runnerDefaults } = createRunnerResources({ fetchRunnerModels, fetchRunnerDefaults });
+export const { runnerModels, runnerDefaults, runnerCapabilities, refreshRunnerCapabilities } = createRunnerResources({
+  fetchRunnerModels,
+  fetchRunnerDefaults,
+  fetchRunnerCapabilities,
+});
 
 // After an instance was created, changed, deleted or made an org default:
-// the instance list, and every model or defaults answer, may differ.
+// the instance list, and every model, defaults or capabilities answer, may
+// differ.
 export function invalidateRunnerResources(): void {
   runnerInstancesResource.invalidate();
   runnerModels.invalidate();
   runnerDefaults.invalidate();
+  runnerCapabilities.invalidate();
 }
 
 // Per-node detail data, keyed by node id: fetched once per node per

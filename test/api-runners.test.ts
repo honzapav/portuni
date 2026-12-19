@@ -12,7 +12,7 @@ import { routeApiRequest } from "../apps/server/api/router.js";
 import { registerAdapter, clearRegistryForTests } from "../apps/server/domain/runner/registry.js";
 import { FakeRunnerAdapter } from "../apps/server/domain/runner/adapters/fake.js";
 import type { RequestIdentity } from "../apps/server/auth/request-identity.js";
-import type { RunnerInfo, RunnerInstanceSummary, RunnerModel } from "../apps/server/shared/api-types.js";
+import type { RunnerCapabilitiesInfo, RunnerInfo, RunnerInstanceSummary, RunnerModel } from "../apps/server/shared/api-types.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { capturingResponse, fakeRequest } from "./helpers/http-fakes.js";
 
@@ -115,6 +115,43 @@ describe("runner registry REST endpoints", () => {
     const missing = await call(makeIdentity("read"), "GET", "/runners/nonexistent/defaults");
     assert.equal(missing.statusCode, 404);
     assert.equal(JSON.parse(missing.body).code, "UNKNOWN_RUNNER");
+  });
+
+  test("GET /runners/:runner/capabilities: a runner without a probe offers no commands; the instance's env reaches the probe", async () => {
+    registerAdapter(new FakeRunnerAdapter({ script: [] }));
+    const empty = await call(makeIdentity("read"), "GET", "/runners/fake/capabilities");
+    assert.equal(empty.statusCode, 200);
+    assert.deepEqual(JSON.parse(empty.body), { capabilities: { commands: [], account: null, limits: null, probed_at: null } });
+
+    clearRegistryForTests();
+    const seen: Record<string, string>[] = [];
+    const probing = Object.assign(new FakeRunnerAdapter({ script: [] }), {
+      async capabilities(input: { instanceEnv: Readonly<Record<string, string>> }): Promise<RunnerCapabilitiesInfo> {
+        seen.push({ ...input.instanceEnv });
+        return {
+          commands: [{ name: "context", description: "d", argument_hint: "", kind: "command" }],
+          account: null,
+          limits: null,
+          probed_at: "2026-12-18T00:00:00.000Z",
+        };
+      },
+    });
+    registerAdapter(probing);
+    const created = await call(makeIdentity("write"), "POST", "/runners/instances", {
+      name: "Work",
+      runner: "fake",
+      env: { CLAUDE_CONFIG_DIR: "/x/.claude-work" },
+    });
+    const instance = JSON.parse(created.body) as RunnerInstanceSummary;
+    const res = await call(makeIdentity("read"), "GET", `/runners/fake/capabilities?instance=${instance.id}`);
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(
+      (JSON.parse(res.body) as { capabilities: RunnerCapabilitiesInfo }).capabilities.commands.map((c) => c.name),
+      ["context"],
+    );
+    assert.deepEqual(seen, [{ CLAUDE_CONFIG_DIR: "/x/.claude-work" }]);
+    const missing = await call(makeIdentity("read"), "GET", "/runners/nonexistent/capabilities");
+    assert.equal(missing.statusCode, 404);
   });
 
   test("GET /runners/:runner/models 404s for an unregistered runner", async () => {

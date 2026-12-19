@@ -383,7 +383,20 @@ settings file, or the account's and model's own default). The second, dimmer row
 thread runs: runner and instance, chosen from a list of every logged-in
 runner and its instances while the thread is still new (the organisation's
 default is preselected and marked "(default)"; the choice is fixed once
-the first message goes out), and the host. The header shows the name, the
+the first message goes out), and the host. Type `/` at the start of a
+message to get a menu of commands, in groups: Portuni's own thread actions
+(Rename, Hand off, Continue in a new thread, Close thread, offered when
+the header offers them), the runner's commands (`/compact`, `/context`,
+`/usage` …) and its skills. Type to filter (an alias such as `/cost`
+finds `/usage`), move with the arrow keys, choose with Enter or Tab, close
+with Esc; Enter on a command you typed out in full sends it straight
+away. A runner command or skill goes
+into the composer so you can add arguments, and is sent like any other
+message; a Portuni action runs at once. The list is the chosen instance's
+own, read on this device without starting a turn, so it is there in a new
+thread before the first message too; commands that only work in a
+terminal are not offered. A command's output shows in the transcript as a
+system line with the text under it, not as the agent's reply. The header shows the name, the
 state and, once the run has reported, a context ring with the share of the
 model's window in use (the main agent's context only: a subagent the
 agent starts has a window of its own and never moves the ring); from 80 % it turns amber and "Continue in a new

@@ -145,6 +145,7 @@ import {
   handleListRunnerInstances,
   handleListRunnerModels,
   handleGetRunnerDefaults,
+  handleGetRunnerCapabilities,
   handleGetLocalHost,
   handleListRunners,
   handleSetRunnerInstanceOrgDefault,
@@ -973,6 +974,11 @@ async function routeRunners(
   const defaultsMatch = pathname.match(/^\/runners\/([^/]+)\/defaults$/);
   if (defaultsMatch && method === "GET") {
     await handleGetRunnerDefaults(req, res, decodeURIComponent(defaultsMatch[1]), url);
+    return true;
+  }
+  const capabilitiesMatch = pathname.match(/^\/runners\/([^/]+)\/capabilities$/);
+  if (capabilitiesMatch && method === "GET") {
+    await handleGetRunnerCapabilities(req, res, decodeURIComponent(capabilitiesMatch[1]), url);
     return true;
   }
   if (pathname === "/runners/instances" && method === "GET") {

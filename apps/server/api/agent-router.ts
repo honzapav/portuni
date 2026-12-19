@@ -82,6 +82,7 @@ import {
   handleListRunnerInstances,
   handleListRunnerModels,
   handleGetRunnerDefaults,
+  handleGetRunnerCapabilities,
   handleGetLocalHost,
   handleListRunners,
   handleSetRunnerInstanceOrgDefault,
@@ -468,6 +469,11 @@ export function createAgentRouter(client: CentralClient, opts?: AgentRouterOpts)
     const runnerDefaultsMatch = pathname.match(/^\/runners\/([^/]+)\/defaults$/);
     if (runnerDefaultsMatch && method === "GET") {
       await handleGetRunnerDefaults(req, res, decodeURIComponent(runnerDefaultsMatch[1]), url);
+      return true;
+    }
+    const runnerCapabilitiesMatch = pathname.match(/^\/runners\/([^/]+)\/capabilities$/);
+    if (runnerCapabilitiesMatch && method === "GET") {
+      await handleGetRunnerCapabilities(req, res, decodeURIComponent(runnerCapabilitiesMatch[1]), url);
       return true;
     }
     if (pathname === "/runners/instances" && method === "GET") {
