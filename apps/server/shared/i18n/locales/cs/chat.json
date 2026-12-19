@@ -200,6 +200,61 @@
   "loader": {
     "title": "Načítání"
   },
+  "mcp": {
+    "action": {
+      "cancel_login": "Zrušit",
+      "disable": "Vypnout",
+      "enable": "Zapnout",
+      "login": "Přihlásit",
+      "reconnect": "Znovu připojit"
+    },
+    "empty": "Runner nenačítá žádné MCP servery.",
+    "failed": "Servery se nepodařilo načíst: {{error}}",
+    "loading": "Kontroluji servery…",
+    "login": {
+      "cancelled": "Přihlášení k {{server}} bylo zrušeno.",
+      "error": {
+        "failed": "Přihlášení k {{server}} selhalo.",
+        "not_found": "Runner nemá MCP server s názvem {{server}}.",
+        "not_interactive": "Runner nedokázal otevřít přihlášení k {{server}}.",
+        "timeout": "Přihlášení k {{server}} nebylo včas dokončeno.",
+        "unsupported": "{{server}} nemá vlastní přihlášení."
+      },
+      "reconnect": {
+        "failed": "Server se nepodařilo znovu připojit. Zkuste Znovu připojit.",
+        "new_session": "Běžící vlákno nové přihlášení nepřevezme. Použijete ho po Pokračovat v nové session.",
+        "no_run": "Další běh vlákna začne s novým přihlášením.",
+        "reconnected": "Běžící vlákno používá nové přihlášení."
+      },
+      "running": "Přihlašování k {{server}}: dokončete ho v prohlížeči.",
+      "succeeded": "Přihlášeno k {{server}}."
+    },
+    "managed": "Spravuje Portuni",
+    "open": "MCP servery",
+    "origin": {
+      "plugin": "Plugin",
+      "portuni": "Portuni",
+      "profile": "Profil"
+    },
+    "refresh": "Zkontrolovat znovu",
+    "source": {
+      "elsewhere": "Vlákno běží na zařízení {{host}}; jeho MCP servery se spravují tam.",
+      "failed": "Runner své MCP servery nenahlásil.",
+      "live": "Stav v běžícím vlákně.",
+      "profile": "Vlákno neběží: stav z profilu runneru, zkontrolovaný právě teď.",
+      "unsupported": "Tento runner své MCP servery nehlásí."
+    },
+    "status": {
+      "connected": "Připojeno",
+      "disabled": "Vypnuto",
+      "failed": "Chyba",
+      "needs_auth": "Potřebuje přihlásit",
+      "pending": "Připojuje se",
+      "unknown": "Nezkontrolováno"
+    },
+    "title": "MCP servery",
+    "toggle_note": "Vypnutí a zapnutí serveru platí jen pro toto běžící vlákno."
+  },
   "message": {
     "branch_page": "{{current}} z {{total}}",
     "next_branch": "Další větev",

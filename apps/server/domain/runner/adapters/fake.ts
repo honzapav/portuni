@@ -13,6 +13,9 @@ import type {
   RunnerAvailability,
   RunnerCapabilities,
   RunnerContextBreakdown,
+  RunnerMcpLoginResult,
+  RunnerMcpServer,
+  RunnerMcpServerAction,
   RunnerModel,
   RunEndReason,
 } from "../types.js";
@@ -42,6 +45,25 @@ export interface FakeRunnerAdapterOptions {
   // capabilities()'s answer; an Error is thrown instead. Left out, the
   // adapter has no capabilities().
   capabilities?: RunnerCapabilities | Error;
+  // A live run's MCP servers; an Error is thrown instead. Left out, the
+  // run's handle has no mcpServers/setMcpServer. The handle's actions
+  // change this list (enable/disable, reconnect), shared by every run.
+  mcpServers?: RunnerMcpServer[] | Error;
+  // A reconnect leaves a server that needs a sign-in as it is (a process
+  // that does not take a new token over), and rejects like the SDK does.
+  reconnectKeepsNeedsAuth?: boolean;
+  // The state a server comes up in when enabled or reconnected, by name;
+  // "connected" when left out. Like the SDK, the action is applied first
+  // and then rejects ("Server status: <state>") when that is not
+  // "connected".
+  connectsAs?: Record<string, RunnerMcpServer["status"]>;
+  // Every act of the live run's handle throws this (a runner refusing).
+  mcpActionError?: Error;
+  // listMcpServers()'s answer; an Error is thrown instead. Left out, the
+  // adapter has no listMcpServers().
+  profileMcpServers?: RunnerMcpServer[] | Error;
+  // loginMcpServer() itself; left out, the adapter has none.
+  login?: (input: { instanceEnv: Readonly<Record<string, string>>; name: string; signal: AbortSignal }) => Promise<RunnerMcpLoginResult>;
 }
 
 function isWaitStep(step: FakeScriptStep): step is { wait: "message" | "answer" } {
@@ -79,6 +101,20 @@ export class FakeRunnerAdapter implements RunnerAdapter {
   contextUsageCalls = 0;
   private readonly contextUsageAnswer: RunnerContextBreakdown | Error | undefined;
   capabilities?: (input: { instanceEnv: Readonly<Record<string, string>>; maxAgeMs?: number }) => Promise<RunnerCapabilities>;
+  // Test-only: the live servers as the handle's actions left them, and
+  // every action asked of a live run.
+  liveMcp: RunnerMcpServer[] | Error | undefined;
+  mcpActions: Array<{ name: string; action: RunnerMcpServerAction }> = [];
+  listMcpServersCalls = 0;
+  private readonly reconnectKeepsNeedsAuth: boolean;
+  private readonly connectsAs: Record<string, RunnerMcpServer["status"]>;
+  private readonly mcpActionError: Error | undefined;
+  listMcpServers?: (input: { instanceEnv: Readonly<Record<string, string>> }) => Promise<RunnerMcpServer[]>;
+  loginMcpServer?: (input: {
+    instanceEnv: Readonly<Record<string, string>>;
+    name: string;
+    signal: AbortSignal;
+  }) => Promise<RunnerMcpLoginResult>;
 
   async models(): Promise<RunnerModel[]> {
     return [...this.modelsList];
@@ -89,6 +125,19 @@ export class FakeRunnerAdapter implements RunnerAdapter {
     this.agentSessionIdValue = opts.agentSessionId ?? null;
     this.modelsList = opts.models ?? [];
     this.contextUsageAnswer = opts.contextUsage;
+    this.liveMcp = opts.mcpServers instanceof Error ? opts.mcpServers : opts.mcpServers?.map((m) => ({ ...m }));
+    this.reconnectKeepsNeedsAuth = opts.reconnectKeepsNeedsAuth ?? false;
+    this.connectsAs = opts.connectsAs ?? {};
+    this.mcpActionError = opts.mcpActionError;
+    const profile = opts.profileMcpServers;
+    if (profile !== undefined) {
+      this.listMcpServers = async () => {
+        this.listMcpServersCalls++;
+        if (profile instanceof Error) throw profile;
+        return profile.map((m) => ({ ...m }));
+      };
+    }
+    if (opts.login) this.loginMcpServer = opts.login;
     const capabilities = opts.capabilities;
     if (capabilities !== undefined) {
       this.capabilities = async () => {
@@ -202,6 +251,33 @@ export class FakeRunnerAdapter implements RunnerAdapter {
               if (answer instanceof Error) throw answer;
               if (ended || stopped) throw new RunEndedError("contextUsage: the fake run has ended");
               return answer as RunnerContextBreakdown;
+            },
+          }
+        : {}),
+      ...(this.liveMcp !== undefined
+        ? {
+            mcpServers: async (): Promise<RunnerMcpServer[]> => {
+              const live = this.liveMcp;
+              if (live instanceof Error) throw live;
+              if (ended || stopped) throw new RunEndedError("mcpServers: the fake run has ended");
+              return (live ?? []).map((m) => ({ ...m }));
+            },
+            setMcpServer: async (name: string, action: RunnerMcpServerAction): Promise<void> => {
+              const live = this.liveMcp;
+              if (live instanceof Error) throw live;
+              if (ended || stopped) throw new RunEndedError("setMcpServer: the fake run has ended");
+              const server = live?.find((m) => m.name === name);
+              if (!server) throw new Error(`setMcpServer: no server ${name}`);
+              if (server.managed) throw new Error(`setMcpServer: ${name} is managed by Portuni`);
+              if (this.mcpActionError) throw this.mcpActionError;
+              this.mcpActions.push({ name, action });
+              if (action === "disable") {
+                server.status = "disabled";
+                return;
+              }
+              const keep = action === "reconnect" && server.status === "needs_auth" && this.reconnectKeepsNeedsAuth;
+              server.status = keep ? "needs_auth" : (this.connectsAs[name] ?? "connected");
+              if (server.status !== "connected") throw new Error(`Server status: ${server.status}`);
             },
           }
         : {}),

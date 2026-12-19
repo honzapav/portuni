@@ -70,6 +70,8 @@ import {
   resumeInfoBatch,
   sessionResumeInfoPayload,
   sessionContextPart,
+  sessionMcpPart,
+  SessionMcpBody,
 } from "./sessions.js";
 import { respondSessionRefusal } from "./session-refusals.js";
 import type { SessionRuntime } from "../domain/runner/session-runtime.js";
@@ -779,6 +781,41 @@ export function createAgentRouter(client: CentralClient, opts?: AgentRouterOpts)
       } catch (err) {
         if (respondCentral404(res, err)) return true;
         respondError(res, `GET /sessions/${sessionId}/context`, err);
+      }
+      return true;
+    }
+
+    // The thread's MCP server panel. The runner, its profile and its
+    // sign-ins are this device's; the record comes from central, so a
+    // thread central does not return to this user is the access rule's
+    // 404, and a thread another device drives is refused here.
+    const sessionMcpMatch = pathname.match(/^\/sessions\/([^/]+)\/mcp$/);
+    if (sessionMcpMatch && method === "GET") {
+      const sessionId = decodeURIComponent(sessionMcpMatch[1]);
+      try {
+        const info = await sessionRuntime.sessionMcp(sessionId, sessionMcpPart(url));
+        if (!info) {
+          respondApiError(res, 404, "SESSION_NOT_FOUND", "session not found");
+          return true;
+        }
+        respondJson(res, 200, info);
+      } catch (err) {
+        if (respondCentral404(res, err)) return true;
+        respondError(res, `GET /sessions/${sessionId}/mcp`, err);
+      }
+      return true;
+    }
+    if (sessionMcpMatch && method === "POST") {
+      const sessionId = decodeURIComponent(sessionMcpMatch[1]);
+      if (!guardAgentRestWrite(req, res, identity, "sessions")) return true;
+      const body = await parseJsonBody(req, res, SessionMcpBody);
+      if (!body) return true;
+      try {
+        respondJson(res, 200, await sessionRuntime.sessionMcpAction(sessionId, body.action, body.server));
+      } catch (err) {
+        if (respondCentral404(res, err)) return true;
+        if (respondSessionRefusal(res, err)) return true;
+        respondError(res, `POST /sessions/${sessionId}/mcp`, err);
       }
       return true;
     }

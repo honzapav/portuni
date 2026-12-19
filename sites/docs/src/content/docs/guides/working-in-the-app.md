@@ -409,7 +409,24 @@ turn. The breakdown needs the thread running on this device; otherwise the
 panel shows the last known numbers and says why (for a thread on another
 device it names that device). With a login where plan limits do not apply
 (an API key, a cloud provider) the limits part is not shown; when they
-cannot be loaded the panel says so and shows the rest. While the agent works on a turn,
+cannot be loaded the panel says so and shows the rest.
+
+The plug icon beside it opens the thread's MCP servers: every server the
+thread loads (Portuni's own, the ones from the runner profile and from
+plugins) with whether it is connected, failed, needs a sign-in or is off.
+The list is checked when you open the panel and when you click "Check
+again". While the thread runs on this device each server you added can be
+reconnected and turned off or on; that applies to this running thread
+only: other threads, and Claude Code in a terminal, keep seeing the
+server as it was before. A server that you turn on but that then needs a sign-in or fails
+to connect shows that state straight away. A server that needs a sign-in has Sign in: the app opens your
+browser, the panel shows the sign-in in progress (Cancel stops it) and how
+it ended, and the running thread reconnects the server with the new
+sign-in. When the running thread cannot take the sign-in over, the panel
+offers Continue in a new thread. A suspended thread shows the state from
+the runner profile, and you can sign in there too; the next run uses it.
+Portuni's own servers cannot be changed from the panel. For a thread that
+runs on another device the panel says so and changes nothing. While the agent works on a turn,
 the transcript always shows what is happening: streaming text, the tool
 that is running, or a "Starting… / Thinking… / Continuing…" line with a
 counter; between turns it shows nothing. A subagent's own messages stay
@@ -440,6 +457,10 @@ row that another window reopened meanwhile ends nothing), `POST /sessions/:id/cl
 `GET /sessions/:id/context` (the context ring's panel: the live run's
 context by category, the last known counters and the plan limits, read
 on the device without a model turn),
+`GET /sessions/:id/mcp` and `POST /sessions/:id/mcp` (the thread's MCP
+servers and one act on one of them: `reconnect`, `enable`, `disable`,
+`login`, `cancel_login`; device-local, `?part=login` reads only the
+sign-in in progress),
 `GET /sessions/:id/scope` (the session's read and write set by node id,
 the same two sets the written summary lists), and
 `GET /sessions/:id/events?after&limit` for the canonical event log the

@@ -976,6 +976,63 @@ export type SessionContextInfo = {
   host: string | null;
 };
 
+// GET/POST /sessions/:id/mcp -- the thread's MCP server panel: which
+// servers the thread's runner loads, where each comes from and whether it
+// is connected, plus the device's sign-in to one of them. Device-local in
+// both workspaces: the live run, the runner's profile and its sign-ins are
+// this device's.
+export type SessionMcpOrigin = "portuni" | "profile" | "plugin";
+// unknown: the runner listed the server without checking it (a folder it
+// does not trust, a server waiting for approval).
+export type SessionMcpStatus = "connected" | "failed" | "needs_auth" | "pending" | "disabled" | "unknown";
+export type SessionMcpServerInfo = {
+  // The runner's own name for the server, the one every action names.
+  name: string;
+  origin: SessionMcpOrigin;
+  status: SessionMcpStatus;
+  // The runner's reason when the server failed to connect.
+  error: string | null;
+  // Portuni's own connection, or a connector to this Portuni the run
+  // switches off: no reconnect, no toggle, no sign-in.
+  managed: boolean;
+  // A server the runner can sign in to (HTTP, SSE, a claude.ai connector).
+  can_login: boolean;
+};
+// live: read from the live run now. profile: no live run here; read from
+// the runner's profile (`claude mcp list`, which checks every server).
+// elsewhere: the thread runs on another device (`host`). unsupported: the
+// runner cannot tell. failed: the runner did not answer.
+// skipped: the request asked for the sign-in only (`?part=login`).
+export type SessionMcpSource = "live" | "profile" | "elsewhere" | "unsupported" | "failed" | "skipped";
+export type SessionMcpLoginState = "running" | "succeeded" | "failed" | "cancelled";
+// not_found: the runner knows no server of that name. unsupported: the
+// server has no sign-in of its own. not_interactive: the runner could not
+// open its sign-in. timeout: nobody finished the sign-in in time.
+export type SessionMcpLoginError = "not_found" | "unsupported" | "not_interactive" | "timeout" | "failed";
+// After a sign-in that succeeded: reconnected: the live run uses the new
+// sign-in. new_session: the live run cannot take it over; a new session
+// (Pokračovat v nové session) can. failed: the reconnect failed. no_run:
+// no live run; the next run starts with it.
+export type SessionMcpReconnect = "reconnected" | "new_session" | "failed" | "no_run";
+export type SessionMcpLoginInfo = {
+  server: string;
+  state: SessionMcpLoginState;
+  error: SessionMcpLoginError | null;
+  reconnect: SessionMcpReconnect | null;
+  started_at: string;
+  finished_at: string | null;
+};
+export type SessionMcpInfo = {
+  session_id: string;
+  source: SessionMcpSource;
+  servers: SessionMcpServerInfo[];
+  // The latest sign-in started from this thread on this device, if any.
+  login: SessionMcpLoginInfo | null;
+  // The device the thread runs on, when it is not this one.
+  host: string | null;
+};
+export type SessionMcpAction = "reconnect" | "enable" | "disable" | "login" | "cancel_login";
+
 // GET/POST/PATCH /runners/instances -- provider instances (today's desktop
 // CLI spawn profiles, moved server-side). env values never appear here --
 // env_keys only; the values live in runners.json and are read server-side
