@@ -10,7 +10,7 @@
 // string, even for a brief-only fresh run.
 
 import { execFile as nodeExecFile, type ExecFileOptions } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { spawn as nodeSpawn } from "node:child_process";
 import { access, readFile, stat } from "node:fs/promises";
 import { constants as fsConstants } from "node:fs";
@@ -425,6 +425,13 @@ export function buildEnv(instanceEnv: Readonly<Record<string, string>>): Record<
     env[key] = value;
   }
   return env;
+}
+
+// The identity of the login a CLI started with this instance env uses: a
+// hash of the composed env, entries sorted so key order does not matter.
+function loginKey(instanceEnv: Readonly<Record<string, string>>): string {
+  const entries = Object.entries(buildEnv(instanceEnv)).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return createHash("sha256").update(JSON.stringify(entries)).digest("hex");
 }
 
 function isDefaultClaudeConfigDir(value: string, home: string): boolean {
@@ -1092,12 +1099,21 @@ export function createClaudeAdapter(deps: CreateClaudeAdapterDeps = {}): RunnerA
   // applies on every turn's hooks. Kept for this process's lifetime.
   const accountEfforts = new Map<string, Record<string, EffortLevel>>();
   const modelsProbeTimeoutMs = deps.modelsProbeTimeoutMs ?? DEFAULT_MODELS_PROBE_TIMEOUT_MS;
-  // The account's default model is per account, and an instance's
-  // CLAUDE_CONFIG_DIR is what selects the account (buildEnv), so the list
-  // defaults() reads is kept per config dir; "" is the default login.
+  // The account's default model, its learned efforts, commands and plan
+  // limits are per login. CLAUDE_CONFIG_DIR is not the only thing that
+  // selects one: ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN,
+  // CLAUDE_CODE_OAUTH_TOKEN, ANTHROPIC_BASE_URL, CLAUDE_CODE_USE_BEDROCK /
+  // _VERTEX / _FOUNDRY and others the CLI may add later do too, so every
+  // per-login cache is keyed on the whole environment the CLI is started
+  // with (buildEnv), hashed so no credential sits in a map key. Two
+  // instances share an entry only when the CLI would see the same env.
   const accountModels = new Map<string, RunnerModel[]>();
   const accountProbes = new Map<string, Promise<void>>();
-  const accountKey = (env: Readonly<Record<string, string>>): string => buildEnv(env).CLAUDE_CONFIG_DIR ?? "";
+  const accountKey = (env: Readonly<Record<string, string>>): string => loginKey(env);
+  // Whether the instance names an account directory of its own (one whose
+  // remote-managed settings tier this process does not read).
+  const hasOwnConfigDir = (env: Readonly<Record<string, string>>): boolean =>
+    buildEnv(env).CLAUDE_CONFIG_DIR !== undefined;
 
   // The runner's own list before any run on this account: a query with no
   // prompt, asked for supportedModels() (the CLI's initialize answer, no
@@ -1575,7 +1591,7 @@ export function createClaudeAdapter(deps: CreateClaudeAdapterDeps = {}): RunnerA
     // A resumed session may carry a level set in it; an account of its own
     // (CLAUDE_CONFIG_DIR) has a remote-managed tier this process does not
     // read (readManagedSettingsTier).
-    if (run.resume || runAccountKey !== "") learningStopped = true;
+    if (run.resume || hasOwnConfigDir(run.instance.env)) learningStopped = true;
 
     function stopEffortLearning(): void {
       learningStopped = true;
