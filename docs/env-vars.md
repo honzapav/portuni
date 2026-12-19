@@ -31,6 +31,14 @@ rest are optional tunables with code defaults. Grep check:
 | `PORTUNI_LOG_REQUESTS` | off | `1` = one-line access log per request, ending in `id=<request id>` (#573) |
 | `PORTUNI_REVISION` | unset | Commit SHA (40 hex) the process runs, reported as `revision` by `GET /health`. Set by the release's `revision.env` on the droplet (`docs/deploy.md`); `deploy/release.sh` keeps a release only when `/health` answers with its SHA. Anything but a full SHA is ignored |
 
+## Web dev server and browser tests
+
+| Var | Default | Purpose |
+|---|---|---|
+| `PORTUNI_DEV_BACKEND_PORT` | 4011 | Port of the backend the Vite dev proxy forwards `/api` to (`apps/web/vite.config.ts`); the Playwright suite sets it to its own backend |
+| `PORTUNI_E2E_CHROMIUM` | unset | Chromium binary for `npm run test:web`; unset uses the one `playwright install chromium` downloaded. The Sandcastle image sets it to Debian's `/usr/bin/chromium` |
+| `PORTUNI_E2E_BACKEND_PORT`, `PORTUNI_E2E_WEB_PORT`, `PORTUNI_E2E_TOKEN` | free ports, random | Picked by `apps/web/e2e/playwright.config.ts` for its throwaway backend and Vite; set only to pin them |
+
 ## MCP
 
 | Var | Default | Purpose |

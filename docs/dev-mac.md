@@ -45,6 +45,18 @@ Open `http://portuni.test` (localias) or `http://localhost:4010`. Vite proxies
 `/api/*` (REST and the `/sessions/ws` upgrade) to 4011 and injects the auth
 token from env, hence varlock.
 
+## Browser tests (Playwright)
+
+```bash
+npx --prefix apps/web playwright install chromium   # once
+npm run test:web
+```
+
+The suite starts its own backend and Vite on free ports, so it runs next to
+the tmux backend on 4011 and Vite on 4010 without touching them or their
+database. Screenshots land in `apps/web/e2e/screenshots/`; details in
+`CONTRIBUTING.md`.
+
 ## Desktop (Tauri), rare
 
 Only when shipping a new `Portuni.app` or testing desktop-specific wiring
@@ -86,6 +98,6 @@ placeholder so `cargo test`/`clippy` work without building the sidecar.
 | Working on | Mode | Loop |
 |---|---|---|
 | MCP tools, scope, schema, REST | Backend tmux | `npm run build` + tmux restart |
-| React in `apps/web/` | Vite | save, HMR |
+| React in `apps/web/` | Vite | save, HMR; `npm run test:web` before the PR |
 | `apps/server/desktop.ts`, Rust shell (`apps/desktop`) | Tauri dev | restart `cargo tauri dev` |
 | Ship new `.app` | Signed build | `scripts/build-signed.sh` + `rm -rf` + cp (never adhoc) |

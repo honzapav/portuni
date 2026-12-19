@@ -12,6 +12,7 @@
       "scripts/**/*.ts",
       "deploy/**/*.ts",
       "apps/web/src/**/*.{ts,tsx}",
+      "apps/web/e2e/**/*.ts",
       "!**/node_modules",
       "!**/.claude",
       "!**/dist",
