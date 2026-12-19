@@ -717,6 +717,29 @@ human verification.
   failed probe answers an empty list and is retried on the next read.
   Commands of a mirror's own `.claude/commands` are not in the list (the
   probe runs in `$HOME`).
+- **`contextUsage()` reads the live run's context without a model turn.**
+  `GET /sessions/:id/context` (device-local, `read`; in `router.ts`,
+  `agent-router.ts`, `device-local-routes.json` and `min-scopes.ts`)
+  answers `SessionContextInfo` (`shared/api-types.ts`) for the context
+  ring's panel through `SessionRuntime.sessionContext`: the live run's
+  `RunHandle.contextUsage()` (Claude: `Query.getContextUsage({ detail:
+  "summary" })`, a control request beside the turn that answers from the
+  last response's usage and local estimates; `full` would spend a
+  token-count API call per category), the record's last
+  `context_used_tokens` / `context_max_tokens`, and the plan limits from the
+  thread's instance's `capabilities()` (cached as above). The two reads run
+  side by side and fail apart: `breakdown_status` is `live`, `no_run`,
+  `unsupported` (a handle without the method), `failed` (the run did not
+  answer within the probe timeout) or `elsewhere`; `limits_status` is
+  `ok`, `none` (no plan limits apply to the login, or the runner has no
+  probe), `failed` or `elsewhere`. A thread with no live run here whose
+  record names another host is `elsewhere` for both, with `host` its
+  label: neither its run nor its login is on this device. The read appends
+  no event, touches no idle clock and writes nothing to the record.
+  Categories keep the CLI's own names and its `kind` (`used`, `free`,
+  `buffer`, `deferred`); empty rows are left out
+  (`claude-capabilities.ts` `contextBreakdown`). `FakeRunnerAdapter` takes
+  `contextUsage` and `capabilities` options (an `Error` is thrown).
 - **A slash command's output is no reply.** The CLI answers `/context`,
   `/usage`, `/compact` (and a notice for a command that failed or did not
   run) with an `assistant` frame it writes itself: `model: "<synthetic>"`,

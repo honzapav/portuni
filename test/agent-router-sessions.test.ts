@@ -1394,6 +1394,7 @@ describe("agent-router: sessions/tasks", () => {
     ["GET", "/sessions/nope/events"],
     ["GET", "/sessions/nope/events?after=abc"],
     ["GET", "/sessions/nope/signals"],
+    ["GET", "/sessions/nope/context"],
     ["POST", "/sessions/nope/questions/q1", { decision: { value: "allow" } }],
   ];
   for (const [method, path, body] of UNKNOWN_SESSION_VERBS) {
@@ -1584,6 +1585,88 @@ describe("agent-router: sessions/tasks", () => {
       transcript_host?: string;
     };
     assert.equal(own.transcript_host, undefined);
+  });
+
+  // The context ring's panel in a team workspace: the sync agent asks its
+  // own live run, reads the record's counters from central and the plan
+  // limits from this device's runner; a thread another device drives is a
+  // clear answer naming that device, never an error.
+  it("GET /sessions/:id/context reads the live run here and names the device of a thread elsewhere", async () => {
+    clearRegistryForTests();
+    const adapter = new FakeRunnerAdapter({
+      script: [{ wait: "message" }],
+      contextUsage: {
+        categories: [
+          { name: "Messages", tokens: 9_000, kind: "used" },
+          { name: "Free space", tokens: 150_000, kind: "free" },
+        ],
+        total_tokens: 9_000,
+        max_tokens: 200_000,
+        model: "m",
+      },
+      capabilities: {
+        commands: [],
+        account: null,
+        limits: { available: true, windows: [{ id: "five_hour", utilization: 12, resets_at: null }] },
+        probed_at: null,
+      },
+    });
+    registerAdapter(adapter);
+    const start = await authFetch(`${base}/sessions`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ node_id: NODE_ID, brief: "x", runner: "fake" }),
+    });
+    const { session } = (await start.json()) as { session: SessionRow };
+    const eventsBefore = (await content.listEvents(session.id)).length;
+    const recordBefore = { ...fake.sessions.get(session.id)! };
+
+    const res = await authFetch(`${base}/sessions/${session.id}/context`);
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as {
+      breakdown_status: string;
+      breakdown: { categories: Array<{ name: string; kind: string }> } | null;
+      limits_status: string;
+      limits: Array<{ id: string; utilization: number }>;
+      host: string | null;
+    };
+    assert.equal(body.breakdown_status, "live");
+    assert.deepEqual(
+      body.breakdown?.categories.map((c) => [c.name, c.kind]),
+      [
+        ["Messages", "used"],
+        ["Free space", "free"],
+      ],
+    );
+    assert.equal(body.limits_status, "ok");
+    assert.deepEqual(body.limits.map((w) => [w.id, w.utilization]), [["five_hour", 12]]);
+    assert.equal(body.host, null);
+    assert.equal((await content.listEvents(session.id)).length, eventsBefore, "no turn, no event");
+    assert.deepEqual(fake.sessions.get(session.id), recordBefore, "central's record is untouched");
+
+    const elsewhere: SessionRow = {
+      ...fake.sessions.get(session.id)!,
+      id: ulid(),
+      host_id: "jina-masina",
+      context_used_tokens: 70_000,
+      context_max_tokens: 200_000,
+    };
+    fake.sessions.set(elsewhere.id, elsewhere);
+    const other = await authFetch(`${base}/sessions/${elsewhere.id}/context`);
+    assert.equal(other.status, 200);
+    const otherBody = (await other.json()) as {
+      breakdown_status: string;
+      limits_status: string;
+      used_tokens: number | null;
+      max_tokens: number | null;
+      host: string | null;
+    };
+    assert.equal(otherBody.breakdown_status, "elsewhere");
+    assert.equal(otherBody.limits_status, "elsewhere");
+    assert.equal(otherBody.used_tokens, 70_000);
+    assert.equal(otherBody.max_tokens, 200_000);
+    assert.equal(otherBody.host, "jina-masina");
+    assert.equal(adapter.contextUsageCalls, 1);
   });
 
   // #456: resume-info moved to the device-local list -- the summary it

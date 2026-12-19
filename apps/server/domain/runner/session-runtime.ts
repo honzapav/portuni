@@ -31,7 +31,15 @@ import {
 import type { SessionRow, SessionState } from "../../shared/types.js";
 import type { SessionRunRow, SessionStore } from "./store.js";
 import type { ListEventsOptions, SessionContentStore } from "./store-content.js";
-import type { SessionEventRow } from "../../shared/api-types.js";
+import type {
+  RunnerContextBreakdownInfo,
+  RunnerLimitWindowInfo,
+  SessionContextBreakdownStatus,
+  SessionContextInfo,
+  SessionContextLimitsStatus,
+  SessionContextPart,
+  SessionEventRow,
+} from "../../shared/api-types.js";
 import { detectAll } from "./registry.js";
 import { getInstanceDefaults, getInstanceEnv, instanceClaudeConfigDir, listInstances, type InstanceDefaults } from "./instances.js";
 import { localHostId, resolveHostLabel } from "./hosts.js";
@@ -297,6 +305,10 @@ export interface StartFromHandoffInput extends SessionRequestOptions {
   policy?: PermissionPolicy;
 }
 
+// How old the plan limits in the context ring's panel may be: the reader
+// opened it to see them as they are now.
+const CONTEXT_LIMITS_MAX_AGE_MS = 60_000;
+
 export interface SessionSignals {
   // Age of the live run, or null when the session has none.
   runAgeMs: number | null;
@@ -384,6 +396,13 @@ export interface SessionRuntime {
   continueSession(sessionId: string, opts?: ContinueSessionOptions): Promise<{ session: SessionRow; run: SessionRunRow }>;
   subscribe(target: string, listener: RuntimeListener): () => void;
   sessionSignals(sessionId: string): Promise<SessionSignals>;
+  // The context ring's panel: the live run's context by category, the
+  // record's last counters and the plan limits of the thread's account.
+  // Reads only: no model turn, no activity for the idle sweep, no change
+  // to the record. null when the session does not exist.
+  // `part` reads one half alone, so a slow limits probe never holds back
+  // the breakdown; the other half answers its `skipped` status.
+  sessionContext(sessionId: string, part?: SessionContextPart): Promise<SessionContextInfo | null>;
   // The session's currently open question, or null -- lets a caller (the
   // REST answer route) validate a request_id against the actually-pending
   // question before forwarding a decision to the adapter.
@@ -1764,6 +1783,64 @@ export function createSessionRuntime(deps: CreateSessionRuntimeDeps): SessionRun
     return { runAgeMs, writeSetSize, readSetSize, expansionsSinceRunStart };
   }
 
+  async function sessionContext(sessionId: string, part?: SessionContextPart): Promise<SessionContextInfo | null> {
+    const session = await store.getSession(sessionId);
+    if (!session) return null;
+    const live = liveRuns.get(sessionId);
+    // The live run is the proof the thread is this device's; without one,
+    // a thread whose last run was on another device has its runner and
+    // its login there.
+    const runHost = live ? null : await runHostOf(session);
+    const elsewhere = runHost !== null && runHost !== localHostId();
+    const host = elsewhere && runHost ? (resolveHostLabel(runHost) ?? runHost) : null;
+
+    const readBreakdown = async (): Promise<{
+      status: SessionContextBreakdownStatus;
+      breakdown: RunnerContextBreakdownInfo | null;
+    }> => {
+      if (elsewhere) return { status: "elsewhere", breakdown: null };
+      if (!live) return { status: "no_run", breakdown: null };
+      if (!live.handle.contextUsage) return { status: "unsupported", breakdown: null };
+      try {
+        return { status: "live", breakdown: await live.handle.contextUsage() };
+      } catch {
+        // The run ended between the lookup and the answer, or the runner
+        // did not answer: the record's counters stand in.
+        return { status: liveRuns.get(sessionId) ? "failed" : "no_run", breakdown: null };
+      }
+    };
+
+    const readLimits = async (): Promise<{ status: SessionContextLimitsStatus; limits: RunnerLimitWindowInfo[] }> => {
+      if (elsewhere) return { status: "elsewhere", limits: [] };
+      const adapter = session.runner ? registry.getAdapter(session.runner) : null;
+      if (!adapter?.capabilities) return { status: "none", limits: [] };
+      try {
+        const instanceEnv = session.instance_id ? ((await getInstanceEnv(session.instance_id)) ?? {}) : {};
+        const { limits } = await adapter.capabilities({ instanceEnv, maxAgeMs: CONTEXT_LIMITS_MAX_AGE_MS });
+        if (limits === null) return { status: "failed", limits: [] };
+        if (!limits.available) return { status: "none", limits: [] };
+        return { status: "ok", limits: limits.windows };
+      } catch {
+        return { status: "failed", limits: [] };
+      }
+    };
+
+    const [breakdown, limits] = await Promise.all([
+      part === "limits" ? { status: "skipped" as const, breakdown: null } : readBreakdown(),
+      part === "breakdown" ? { status: "skipped" as const, limits: [] } : readLimits(),
+    ]);
+    return {
+      session_id: session.id,
+      breakdown_status: breakdown.status,
+      breakdown: breakdown.breakdown,
+      used_tokens: session.context_used_tokens ?? null,
+      max_tokens: session.context_max_tokens ?? null,
+      limits_status: limits.status,
+      limits: limits.limits,
+      host,
+    };
+  }
+
   function pendingQuestion(sessionId: string): QuestionPayload | null {
     return pendingQuestions.get(sessionId) ?? null;
   }
@@ -1831,6 +1908,7 @@ export function createSessionRuntime(deps: CreateSessionRuntimeDeps): SessionRun
     listEvents,
     subscribe,
     sessionSignals,
+    sessionContext,
     checkIdleRunsOnce,
   };
 }

@@ -5,9 +5,19 @@
 // argument hint, the `system/init` frame of a turn carries which of them
 // are skills and which are bound to the terminal (`terminal_slash_commands`).
 
-import type { AccountInfo, SDKControlGetUsageResponse, SlashCommand } from "@anthropic-ai/claude-agent-sdk";
-import type { RunnerCapabilities } from "./types.js";
-import type { RunnerCommandInfo, RunnerLimitWindowInfo } from "../../shared/api-types.js";
+import type {
+  AccountInfo,
+  SDKControlGetContextUsageResponse,
+  SDKControlGetUsageResponse,
+  SlashCommand,
+} from "@anthropic-ai/claude-agent-sdk";
+import type { RunnerCapabilities, RunnerContextBreakdown } from "./types.js";
+import type {
+  RunnerCommandInfo,
+  RunnerContextCategoryInfo,
+  RunnerContextCategoryKind,
+  RunnerLimitWindowInfo,
+} from "../../shared/api-types.js";
 
 export interface ClaudeInitCommands {
   slash_commands?: readonly string[];
@@ -107,4 +117,32 @@ export function capabilityLimits(usage: SDKControlGetUsageResponse | null | unde
     }
   }
   return { available, windows };
+}
+
+const CONTEXT_KINDS: readonly RunnerContextCategoryKind[] = ["used", "free", "buffer", "deferred"];
+
+// The live run's /context answer as the panel's categories. The SDK names
+// each row in English and classifies it in `kind`; a row without a kind it
+// knows is taken as used, a row without a name or a token count is left
+// out, and an empty row (0 tokens) says nothing the reader can act on.
+export function contextBreakdown(usage: SDKControlGetContextUsageResponse | null | undefined): RunnerContextBreakdown {
+  const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+  const categories: RunnerContextCategoryInfo[] = [];
+  const rows: unknown = usage?.categories;
+  if (Array.isArray(rows)) {
+    for (const c of rows as Array<Record<string, unknown> | null>) {
+      if (!c || typeof c !== "object" || typeof c.name !== "string" || c.name === "") continue;
+      const tokens = num(c.tokens);
+      if (tokens === null || tokens <= 0) continue;
+      const kind = CONTEXT_KINDS.find((k) => k === c.kind) ?? (c.isDeferred === true ? "deferred" : "used");
+      categories.push({ name: c.name, tokens, kind });
+    }
+  }
+  const max = num(usage?.maxTokens);
+  return {
+    categories,
+    total_tokens: num(usage?.totalTokens) ?? 0,
+    max_tokens: max !== null && max > 0 ? max : null,
+    model: typeof usage?.model === "string" && usage.model !== "" ? usage.model : null,
+  };
 }

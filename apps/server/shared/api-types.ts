@@ -923,6 +923,49 @@ export type RunnerCapabilitiesInfo = {
   probed_at: string | null;
 };
 
+// GET /sessions/:id/context -- the context ring's panel: what the live run's
+// context holds by category (as the runner's /context reports it), the last
+// counters the ring has, and the plan limits of the thread's account.
+// Device-local in both workspaces: the live run and the runner's login are
+// this device's.
+export type RunnerContextCategoryKind = "used" | "free" | "buffer" | "deferred";
+export type RunnerContextCategoryInfo = {
+  // The runner's own label ("System prompt", "Messages", ...); `kind` says
+  // what the row is.
+  name: string;
+  tokens: number;
+  kind: RunnerContextCategoryKind;
+};
+export type RunnerContextBreakdownInfo = {
+  categories: RunnerContextCategoryInfo[];
+  total_tokens: number;
+  max_tokens: number | null;
+  model: string | null;
+};
+// live: read from the live run now. no_run: the thread has no live run on
+// this device. elsewhere: the thread runs on another device (`host`).
+// unsupported: the runner cannot tell. failed: the live run did not answer.
+// skipped: the request asked for the other part only (`?part=`).
+export type SessionContextBreakdownStatus = "live" | "no_run" | "elsewhere" | "unsupported" | "failed" | "skipped";
+// ok: `limits` holds the windows. none: no plan limits apply to this login
+// (an API key, a cloud provider) or the runner has none to report.
+// elsewhere: the thread's account is another device's. failed: they could
+// not be read.
+export type SessionContextLimitsStatus = "ok" | "none" | "elsewhere" | "failed" | "skipped";
+export type SessionContextPart = "breakdown" | "limits";
+export type SessionContextInfo = {
+  session_id: string;
+  breakdown_status: SessionContextBreakdownStatus;
+  breakdown: RunnerContextBreakdownInfo | null;
+  // The last counters the ring shows (the thread record's).
+  used_tokens: number | null;
+  max_tokens: number | null;
+  limits_status: SessionContextLimitsStatus;
+  limits: RunnerLimitWindowInfo[];
+  // The device the thread runs on, when it is not this one.
+  host: string | null;
+};
+
 // GET/POST/PATCH /runners/instances -- provider instances (today's desktop
 // CLI spawn profiles, moved server-side). env values never appear here --
 // env_keys only; the values live in runners.json and are read server-side

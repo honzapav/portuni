@@ -40,7 +40,13 @@ import {
   claudeEffortIsLearnable,
   resolveClaudeDefaults,
 } from "../claude-defaults.js";
-import { capabilityAccount, capabilityCommands, capabilityLimits, type ClaudeInitCommands } from "../claude-capabilities.js";
+import {
+  capabilityAccount,
+  capabilityCommands,
+  capabilityLimits,
+  contextBreakdown,
+  type ClaudeInitCommands,
+} from "../claude-capabilities.js";
 import { EFFORT_LEVELS, RunEndedError } from "../types.js";
 import type {
   CanonicalEvent,
@@ -52,6 +58,7 @@ import type {
   RunnerAdapter,
   RunnerAvailability,
   RunnerCapabilities,
+  RunnerContextBreakdown,
   RunnerDefaults,
   RunnerDefaultsInput,
   RunnerModel,
@@ -1254,11 +1261,19 @@ export function createClaudeAdapter(deps: CreateClaudeAdapterDeps = {}): RunnerA
     return probe;
   }
 
-  async function capabilities(input: { instanceEnv: Readonly<Record<string, string>> }): Promise<RunnerCapabilities> {
+  async function capabilities(input: {
+    instanceEnv: Readonly<Record<string, string>>;
+    maxAgeMs?: number;
+  }): Promise<RunnerCapabilities> {
     const cached = accountCapabilities.get(accountKey(input.instanceEnv));
-    if (cached && now() - cached.at < capabilitiesTtlMs) return cached.value;
+    // A caller that names an age wants the plan limits as they are now: an
+    // older answer, or one whose limits could not be read, is probed again
+    // and waited for.
+    const wantsFresh = input.maxAgeMs !== undefined;
+    const maxAge = input.maxAgeMs ?? capabilitiesTtlMs;
+    if (cached && now() - cached.at < maxAge && (!wantsFresh || cached.value.limits !== null)) return cached.value;
     const probe = probeCapabilities(input.instanceEnv);
-    if (cached) {
+    if (cached && !wantsFresh) {
       void probe.catch(() => undefined);
       return cached.value;
     }
@@ -1983,6 +1998,23 @@ export function createClaudeAdapter(deps: CreateClaudeAdapterDeps = {}): RunnerA
         if (state.ended) return;
         stopEffortLearning();
         await q.setModel(model ?? undefined);
+      },
+      // A control request beside the turn, never a turn of its own.
+      // `summary` answers from the last response's usage and local
+      // estimates; `full` would spend a token-count API call per category.
+      async contextUsage(): Promise<RunnerContextBreakdown> {
+        if (state.ended) throw new RunEndedError("contextUsage: the run has ended");
+        const stop = new AbortController();
+        try {
+          const usage = await Promise.race([
+            q.getContextUsage({ detail: "summary" }),
+            sleep(modelsProbeTimeoutMs, stop.signal).then(() => null),
+          ]);
+          if (usage === null) throw new Error("the runner did not answer its context usage request in time");
+          return contextBreakdown(usage);
+        } finally {
+          stop.abort();
+        }
       },
       agentSessionId(): string | null {
         return state.agentSessionId;

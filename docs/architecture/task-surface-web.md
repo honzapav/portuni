@@ -153,6 +153,18 @@ button. The label is `chat` `context.percent` ("79%", "79 %" in Czech);
 with `max` null it is a bare count, a plural key ("12.3 k tokens"). The
 ring is AI Elements' `context` with the `ai`/`tokenlens` cost estimate
 stripped (`ContextTrigger` shows the `label` prop; `maxTokens` may be null).
+Hovering the ring keeps that preview; a click opens the panel
+(`ContextPanel.tsx`, a `Popover` around `ContextTriggerButton`; the hover
+card is closed while the panel is open). The panel sends one
+`GET /sessions/:id/context` each time it opens and nothing while closed,
+and renders `contextPanelView(info, locale, t)` (`lib/context-panel.ts`):
+under the ring's own header line (the last known numbers, so a failed
+request still shows them) the categories of a live run -- the runner's
+names, the catalog's for free space, the compaction buffer and a deferred
+row -- or a note saying why there are none (no live run, another device,
+a runner that cannot tell, no answer); then the plan's windows (percent,
+bar, reset time), hidden entirely when no plan limits apply and replaced
+by one line when they could not be loaded.
 
 Host (#428): both surfaces render `hostDisplayName(session)`
 (`lib/session-views.ts`) -- `host_label` when the server resolved one,

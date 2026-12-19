@@ -69,9 +69,34 @@
     "submit": "Send"
   },
   "context": {
+    "breakdown": {
+      "buffer": "Autocompact buffer",
+      "deferred": "{{name}} (not loaded)",
+      "elsewhere": "The thread runs on the device {{host}}; its breakdown and plan limits are read there.",
+      "failed": "The running thread did not report its context. These are the last known numbers.",
+      "free": "Free space",
+      "no_run": "The breakdown by category is read from a running thread. These are the last known numbers.",
+      "title": "Context by category",
+      "unsupported": "This runner does not report its context by category."
+    },
     "cache": "Cache",
     "input": "Input",
+    "limits": {
+      "failed": "The plan limits could not be loaded.",
+      "five_hour": "5-hour window",
+      "model": "7 days, {{model}}",
+      "resets": "Resets {{time}}",
+      "seven_day": "7-day window",
+      "seven_day_oauth_apps": "7 days, connected apps",
+      "seven_day_opus": "7 days, Opus",
+      "seven_day_sonnet": "7 days, Sonnet",
+      "title": "Plan limits"
+    },
     "output": "Output",
+    "panel": {
+      "failed": "The details could not be loaded: {{error}}",
+      "loading": "Loading…"
+    },
     "percent": "{{percent}}%",
     "ring_label": "Context window usage",
     "tokens_one": "{{tokens}} token",

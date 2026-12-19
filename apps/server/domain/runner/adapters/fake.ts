@@ -11,6 +11,8 @@ import type {
   RunStart,
   RunnerAdapter,
   RunnerAvailability,
+  RunnerCapabilities,
+  RunnerContextBreakdown,
   RunnerModel,
   RunEndReason,
 } from "../types.js";
@@ -34,6 +36,12 @@ export interface FakeRunnerAdapterOptions {
   // #376: models() just returns this fixed list -- the fake has no live
   // query to fill a cache from, and no test needs it to.
   models?: readonly RunnerModel[];
+  // A live run's contextUsage() answer; an Error is thrown instead. Left
+  // out, the run's handle has no contextUsage (a runner that cannot tell).
+  contextUsage?: RunnerContextBreakdown | Error;
+  // capabilities()'s answer; an Error is thrown instead. Left out, the
+  // adapter has no capabilities().
+  capabilities?: RunnerCapabilities | Error;
 }
 
 function isWaitStep(step: FakeScriptStep): step is { wait: "message" | "answer" } {
@@ -67,6 +75,11 @@ export class FakeRunnerAdapter implements RunnerAdapter {
     return this.lastRunStart;
   }
 
+  // Test-only: how often a live run was asked for its context usage.
+  contextUsageCalls = 0;
+  private readonly contextUsageAnswer: RunnerContextBreakdown | Error | undefined;
+  capabilities?: (input: { instanceEnv: Readonly<Record<string, string>>; maxAgeMs?: number }) => Promise<RunnerCapabilities>;
+
   async models(): Promise<RunnerModel[]> {
     return [...this.modelsList];
   }
@@ -75,6 +88,14 @@ export class FakeRunnerAdapter implements RunnerAdapter {
     this.script = opts.script;
     this.agentSessionIdValue = opts.agentSessionId ?? null;
     this.modelsList = opts.models ?? [];
+    this.contextUsageAnswer = opts.contextUsage;
+    const capabilities = opts.capabilities;
+    if (capabilities !== undefined) {
+      this.capabilities = async () => {
+        if (capabilities instanceof Error) throw capabilities;
+        return capabilities;
+      };
+    }
     this.availability = {
       installed: true,
       version: "fake-1.0.0",
@@ -173,6 +194,17 @@ export class FakeRunnerAdapter implements RunnerAdapter {
       setModel: async (model: string | null): Promise<void> => {
         this.lastSetModel = model;
       },
+      ...(this.contextUsageAnswer !== undefined
+        ? {
+            contextUsage: async (): Promise<RunnerContextBreakdown> => {
+              this.contextUsageCalls++;
+              const answer = this.contextUsageAnswer;
+              if (answer instanceof Error) throw answer;
+              if (ended || stopped) throw new RunEndedError("contextUsage: the fake run has ended");
+              return answer as RunnerContextBreakdown;
+            },
+          }
+        : {}),
       agentSessionId(): string | null {
         return agentSessionIdValue;
       },

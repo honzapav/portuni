@@ -125,6 +125,7 @@ import {
   handlePostSessionsResumeInfo,
   handleGetSessionScope,
   handleGetSessionSignals,
+  handleGetSessionContext,
   handleInterruptSession,
   handleListNodeSessions,
   handleListSessionEvents,
@@ -825,6 +826,11 @@ async function routeSessions(
   const resumeInfoMatch = pathname.match(/^\/sessions\/([^/]+)\/resume-info$/);
   if (resumeInfoMatch && method === "GET") {
     await handleGetSessionResumeInfo(req, res, identity, decodeURIComponent(resumeInfoMatch[1]), url);
+    return true;
+  }
+  const contextMatch = pathname.match(/^\/sessions\/([^/]+)\/context$/);
+  if (contextMatch && method === "GET") {
+    await handleGetSessionContext(req, res, identity, decodeURIComponent(contextMatch[1]), url);
     return true;
   }
   const signalsMatch = pathname.match(/^\/sessions\/([^/]+)\/signals$/);

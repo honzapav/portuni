@@ -24,6 +24,8 @@ import type {
   SessionState,
   SessionSummary,
   SessionResumeInfo,
+  SessionContextInfo,
+  SessionContextPart,
   SessionRunRow,
   OverviewPayload,
 } from "./types";
@@ -330,6 +332,15 @@ export function refreshDraftRunner(
     foldIntoSession(id, { runner: answer.runner, instance_id: answer.instance_id });
     return answer;
   });
+}
+
+// GET /sessions/:id/context -- the context ring's panel, one request each
+// time it opens: the live run's context by category, the last counters and
+// the account's plan limits, read on the device without a model turn.
+// `part` reads one half alone: the limits may need a probe of the runner
+// that takes seconds, the breakdown answers at once.
+export function fetchSessionContext(sessionId: string, part: SessionContextPart): Promise<SessionContextInfo> {
+  return jsonRequest<SessionContextInfo>("GET", `/sessions/${encodeURIComponent(sessionId)}/context?part=${part}`);
 }
 
 // POST /sessions/resume-info -- the Relace tab's one request for every
