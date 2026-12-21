@@ -8,6 +8,8 @@ import {
   FALLBACK_POLL_MS,
   focusRefetchTargets,
   isFresh,
+  MCP_LOGIN_FOLLOW_MS,
+  mcpLoginFollowDelay,
   nodeDetailPollTarget,
   shouldPollSyncStatus,
 } from "../apps/web/src/lib/poll-policy.js";
@@ -97,5 +99,26 @@ describe("focusRefetchTargets", () => {
       focusRefetchTargets({ view: "graph", rateLimited: true, selectedId: "g1", selectedWorkspaceNodeId: "w1" }),
       { graph: false, nodeId: null },
     );
+  });
+});
+
+describe("mcpLoginFollowDelay", () => {
+  const now = 1_000_000;
+
+  it("looks at a running sign-in every 1.5 s while the looks succeed", () => {
+    assert.equal(mcpLoginFollowDelay({ failures: 0, rateLimitedUntil: 0, now }), MCP_LOGIN_FOLLOW_MS);
+  });
+
+  it("waits twice as long after each failed look, never longer than the fallback interval", () => {
+    assert.deepEqual(
+      [1, 2, 3, 4, 5, 6, 7, 1000].map((failures) => mcpLoginFollowDelay({ failures, rateLimitedUntil: 0, now })),
+      [3_000, 6_000, 12_000, 24_000, 48_000, FALLBACK_POLL_MS, FALLBACK_POLL_MS, FALLBACK_POLL_MS],
+    );
+  });
+
+  it("sends no look before a 429 cooldown ends", () => {
+    assert.equal(mcpLoginFollowDelay({ failures: 1, rateLimitedUntil: now + 30_000, now }), 30_000);
+    assert.equal(mcpLoginFollowDelay({ failures: 0, rateLimitedUntil: now + 90_000, now }), 90_000);
+    assert.equal(mcpLoginFollowDelay({ failures: 0, rateLimitedUntil: now - 5_000, now }), MCP_LOGIN_FOLLOW_MS);
   });
 });

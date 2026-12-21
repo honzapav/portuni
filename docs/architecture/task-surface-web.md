@@ -166,6 +166,24 @@ a runner that cannot tell, no answer); then the plan's windows (percent,
 bar, reset time), hidden entirely when no plan limits apply and replaced
 by one line when they could not be loaded.
 
+Beside the ring, running and suspended threads have a plug icon that opens
+the MCP server panel (`McpPanel.tsx`, a `Popover`). It sends one
+`GET /sessions/:id/mcp` each time it opens and on "Check again", never on a
+timer (without a live run the device's runner connects to every server to
+answer), and renders `mcpPanelView` / `mcpLoginView`
+(`lib/mcp-panel.ts`): a note on where the state comes from (the running
+thread, the runner profile, another device), then each server with its
+origin and status. Portuni's own servers show "Managed by Portuni" and no
+buttons; every other server has Reconnect and Turn off/on while the thread
+runs here, and Sign in where the runner can sign in to it (also on a
+suspended thread). A sign-in in progress hides the other Sign in buttons,
+shows Cancel and is followed with `?part=login` every 1.5 s (the device
+answers from memory, asking neither the runner nor central) until it ends;
+a failed look doubles the wait up to 60 s and none goes out during a 429
+cooldown (`poll-policy.ts` `mcpLoginFollowDelay`). The list is then read
+once more. A server that is off offers Turn on but no Reconnect. A sign-in
+the running process could not take over offers Pokračovat v nové session.
+
 Host (#428): both surfaces render `hostDisplayName(session)`
 (`lib/session-views.ts`) -- `host_label` when the server resolved one,
 otherwise `host_id`, and nothing at all when the summary carries neither.
