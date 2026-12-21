@@ -10,7 +10,7 @@ Lockfiles are regenerated, never hand-edited: `npm install --package-lock-only` 
 
 - Server: `test/*.test.ts`, node test runner (`npm run qa`).
 - Desktop: Rust unit tests in `apps/desktop`.
-- Web: typecheck + build; no browser tests.
+- Web: typecheck + build, and the Playwright suite in `apps/web/e2e/` (`npm run test:web`: Chromium against Vite and a throwaway personal-workspace backend). A fix of a web bug adds a Playwright test that reproduces it and fails without the fix. Tests wait for a state in the DOM, never for a fixed time.
 
 ## Workspaces
 

@@ -91,6 +91,56 @@ jobs:
       - run: cargo clippy --all-targets -- -D warnings
         working-directory: apps/desktop
 
+  web-e2e:
+    # Playwright against Vite and a throwaway personal-workspace backend
+    # (apps/web/e2e). Only a PR that touches what the browser shows or what
+    # answers it runs the suite.
+    name: Web (Playwright)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: changes
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if git diff --name-only "origin/$BASE_REF...HEAD" \
+            | grep -qE '^(apps/web/|apps/server/|scripts/e2e/|package\.json$|package-lock\.json$)'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.changes.outputs.run == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/web/package-lock.json
+      - if: steps.changes.outputs.run == 'true'
+        run: npm ci && npm ci --prefix apps/web
+      - if: steps.changes.outputs.run == 'true'
+        run: npx --prefix apps/web playwright install --with-deps chromium
+      - if: steps.changes.outputs.run == 'true'
+        run: npm run test:web
+      - if: always() && steps.changes.outputs.run == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-e2e
+          path: |
+            apps/web/e2e/screenshots/
+            apps/web/e2e/report/
+            apps/web/e2e/test-results/
+          if-no-files-found: ignore
+          retention-days: 14
+
   docs:
     name: Docs site (build)
     runs-on: ubuntu-latest

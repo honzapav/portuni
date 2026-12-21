@@ -98,7 +98,7 @@ import { contextRingState, latestContextUsage } from "../lib/context-ring";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SelectGroup, SelectLabel } from "@/components/ui/select";
-import { BrainIcon, Check, CircleX, Pencil, Redo2, Share2, X } from "lucide-react";
+import { BrainIcon, Check, CircleX, Pencil, Plug, Redo2, Share2, X } from "lucide-react";
 import {
   Conversation,
   ConversationContent,
@@ -143,6 +143,7 @@ import {
 } from "@/components/ai-elements/context";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ContextPanel } from "./ContextPanel";
+import { McpPanel } from "./McpPanel";
 import {
   ChainOfThought,
   ChainOfThoughtContent,
@@ -515,6 +516,7 @@ export default function SessionChat({
   // the card closes while the panel is open so the two never overlap.
   const [contextPanelOpen, setContextPanelOpen] = useState(false);
   const [contextHoverOpen, setContextHoverOpen] = useState(false);
+  const [mcpPanelOpen, setMcpPanelOpen] = useState(false);
   const toggleContextPanel = (open: boolean) => {
     // Radix reports a hover card's close only when it differs from the
     // controlled value, so the card is closed here, not merely hidden.
@@ -893,6 +895,37 @@ export default function SessionChat({
                     <ContextPanel sessionId={session.id} open={contextPanelOpen} />
                   </PopoverContent>
                 </Context>
+                </Popover>
+              )}
+              {/* The thread's MCP servers: a running thread's live state, a
+                  suspended one's from the runner profile, both with sign-in. */}
+              {(session.state === "running" || session.state === "suspended") && (
+                <Popover open={mcpPanelOpen} onOpenChange={setMcpPanelOpen}>
+                  <PopoverTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      title={t(($) => $.mcp.open)}
+                      aria-label={t(($) => $.mcp.open)}
+                      className="text-[var(--color-text-dim)] hover:text-[var(--color-text)]"
+                    >
+                      <Plug />
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent align="end" className="w-96 gap-0 overflow-hidden p-0">
+                    <McpPanel
+                      sessionId={session.id}
+                      open={mcpPanelOpen}
+                      onContinue={
+                        threadCanContinue(session.state) && !elsewhere
+                          ? () => {
+                              setMcpPanelOpen(false);
+                              void handleContinue();
+                            }
+                          : undefined
+                      }
+                    />
+                  </PopoverContent>
                 </Popover>
               )}
               <HeaderIcon onClick={startRename} disabled={actionPending !== null} title={t(($) => $.header.rename)}>

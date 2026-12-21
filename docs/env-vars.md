@@ -31,6 +31,14 @@ rest are optional tunables with code defaults. Grep check:
 | `PORTUNI_LOG_REQUESTS` | off | `1` = one-line access log per request, ending in `id=<request id>` (#573) |
 | `PORTUNI_REVISION` | unset | Commit SHA (40 hex) the process runs, reported as `revision` by `GET /health`. Set by the release's `revision.env` on the droplet (`docs/deploy.md`); `deploy/release.sh` keeps a release only when `/health` answers with its SHA. Anything but a full SHA is ignored |
 
+## Web dev server and browser tests
+
+| Var | Default | Purpose |
+|---|---|---|
+| `PORTUNI_DEV_BACKEND_PORT` | 4011 | Port of the backend the Vite dev proxy forwards `/api` to (`apps/web/vite.config.ts`); the Playwright suite sets it to its own backend |
+| `PORTUNI_E2E_CHROMIUM` | unset | Chromium binary for `npm run test:web`; unset uses the one `playwright install chromium` downloaded. The Sandcastle image sets it to Debian's `/usr/bin/chromium` |
+| `PORTUNI_E2E_BACKEND_PORT`, `PORTUNI_E2E_WEB_PORT`, `PORTUNI_E2E_TOKEN` | free ports, random | Picked by `apps/web/e2e/playwright.config.ts` for its throwaway backend and Vite; set only to pin them |
+
 ## MCP
 
 | Var | Default | Purpose |
@@ -47,7 +55,7 @@ rest are optional tunables with code defaults. Grep check:
 | Var | Default | Purpose |
 |---|---|---|
 | `PORTUNI_ROOT` | unset | Write-scope tier root for agent file writes (`apps/server/domain/write-scope.ts`) — **distinct from** `PORTUNI_WORKSPACE_ROOT` |
-| `PORTUNI_DATA_DIR` | app-data dir | DB location for sidecar/stdio mode. Also the device-local runner data dir (`runners.json`, run pid files, the device content db `content.db`, and `portuni_read_file`'s `read-file-spill/` scratch area); falls back to `process.cwd()` when unset. `content.db` (`apps/server/infra/device-content-db.ts`) holds session transcripts and briefs and is opened in **both** workspace kinds -- a team-workspace sync agent has no graph db but it does have content. |
+| `PORTUNI_DATA_DIR` | app-data dir | DB location for sidecar/stdio mode. Also the device-local runner data dir (`runners.json`, run pid files, the device content db `content.db`, `claude-mcp-toggles.json` (the MCP panel's snapshots of runner-profile switches, #713), and `portuni_read_file`'s `read-file-spill/` scratch area); falls back to `process.cwd()` when unset. `content.db` (`apps/server/infra/device-content-db.ts`) holds session transcripts and briefs and is opened in **both** workspace kinds -- a team-workspace sync agent has no graph db but it does have content. |
 | `PORTUNI_HOST_ID` | the device id in `device.json` | The id this device stamps on the sessions and runs it starts (`domain/runner/hosts.ts`, #428). By default a ULID minted at the first boot and stored in the data dir (`PORTUNI_DATA_DIR`, else cwd) as `device.json`, so renaming the machine keeps it (#578); records under the ids it replaced (the hostname slug before #578) are claimed at boot. Set it when several agents share one machine (and in tests): it wins, nothing is written to `device.json` and nothing is claimed. The central server loads no device id; a process without one falls back to `os.hostname()` up to the first dot, lowercased to `[a-z0-9-]`, or `local`. |
 | `PORTUNI_HOST_LABEL` | machine name | Display name for this device's host id, shown on Relace rows and in the chat header. Defaults to `os.hostname()` up to the first dot, case intact, read at every call, so a renamed machine shows its new name. Only the machine asking can resolve a label until the `hosts` registry exists; elsewhere the id is shown. |
 | `PORTUNI_TOKEN_STORE` | per-OS | Token store backend: `keychain` \| `varlock` \| `file` |

@@ -39,6 +39,7 @@ import type { OrientationSummary } from "../apps/server/domain/write-scope.js";
 import type { SessionScopeRecord } from "../apps/server/shared/api-types.js";
 import { registerAdapter, clearRegistryForTests } from "../apps/server/domain/runner/registry.js";
 import { FakeRunnerAdapter, type FakeScriptStep } from "../apps/server/domain/runner/adapters/fake.js";
+import type { RunnerMcpLoginResult } from "../apps/server/domain/runner/types.js";
 import { resetGateCachesForTesting } from "../apps/server/http/middleware.js";
 import { resetLocalDbForTests } from "../apps/server/domain/sync/local-db.js";
 import { getMirrorPath, registerMirror } from "../apps/server/domain/sync/mirror-registry.js";
@@ -1395,6 +1396,8 @@ describe("agent-router: sessions/tasks", () => {
     ["GET", "/sessions/nope/events?after=abc"],
     ["GET", "/sessions/nope/signals"],
     ["GET", "/sessions/nope/context"],
+    ["GET", "/sessions/nope/mcp"],
+    ["POST", "/sessions/nope/mcp", { action: "reconnect", server: "x" }],
     ["POST", "/sessions/nope/questions/q1", { decision: { value: "allow" } }],
   ];
   for (const [method, path, body] of UNKNOWN_SESSION_VERBS) {
@@ -1667,6 +1670,183 @@ describe("agent-router: sessions/tasks", () => {
     assert.equal(otherBody.max_tokens, 200_000);
     assert.equal(otherBody.host, "jina-masina");
     assert.equal(adapter.contextUsageCalls, 1);
+  });
+
+  // The MCP server panel in a team workspace: the runner, its profile and
+  // its sign-ins are this device's, so the sync agent asks its own live
+  // run; central only answers the record (and its runs, for where the
+  // thread runs). A thread another device drives names that device and
+  // refuses every act.
+  it("GET/POST /sessions/:id/mcp act on the live run here and refuse a thread elsewhere", async () => {
+    clearRegistryForTests();
+    const adapter = new FakeRunnerAdapter({
+      script: [{ wait: "message" }],
+      mcpServers: [
+        { name: "portuni", origin: "portuni", status: "connected", error: null, managed: true, remote: true },
+        { name: "good-one", origin: "profile", status: "connected", error: null, managed: false, remote: false },
+      ],
+      profileMcpServers: [],
+    });
+    registerAdapter(adapter);
+    const start = await authFetch(`${base}/sessions`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ node_id: NODE_ID, brief: "x", runner: "fake" }),
+    });
+    const { session } = (await start.json()) as { session: SessionRow };
+    const eventsBefore = (await content.listEvents(session.id)).length;
+    const recordBefore = { ...fake.sessions.get(session.id)! };
+    const runsBefore = JSON.stringify([...fake.runs.values()]);
+
+    // Every call this device makes to central while the panel is used.
+    const centralCalls: string[] = [];
+    const proto: Record<string, unknown> = Object.getPrototypeOf(fake);
+    const own: Record<string, unknown> = fake as never;
+    const spied = Object.getOwnPropertyNames(proto).filter((k) => k !== "constructor" && typeof proto[k] === "function");
+    for (const k of spied) {
+      const original = proto[k];
+      if (typeof original !== "function") continue;
+      own[k] = (...a: unknown[]) => {
+        centralCalls.push(k);
+        return original.apply(fake, a);
+      };
+    }
+    try {
+      const res = await authFetch(`${base}/sessions/${session.id}/mcp`);
+      assert.equal(res.status, 200);
+      const body = (await res.json()) as {
+        source: string;
+        host: string | null;
+        servers: Array<{ name: string; status: string; managed: boolean; can_login: boolean }>;
+      };
+      assert.equal(body.source, "live");
+      assert.equal(body.host, null);
+      assert.deepEqual(
+        body.servers.map((s) => [s.name, s.status, s.managed, s.can_login]),
+        [
+          ["portuni", "connected", true, false],
+          ["good-one", "connected", false, false],
+        ],
+      );
+
+      const off = await authFetch(`${base}/sessions/${session.id}/mcp`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "disable", server: "good-one" }),
+      });
+      assert.equal(off.status, 200);
+      const offBody = (await off.json()) as { servers: Array<{ name: string; status: string }> };
+      assert.equal(offBody.servers.find((s) => s.name === "good-one")?.status, "disabled");
+      assert.deepEqual(adapter.mcpActions, [{ name: "good-one", action: "disable" }]);
+
+      const managed = await authFetch(`${base}/sessions/${session.id}/mcp`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "disable", server: "portuni" }),
+      });
+      assert.equal(managed.status, 409);
+      assert.equal(((await managed.json()) as { code: string }).code, "MCP_SERVER_MANAGED");
+
+      const elsewhere: SessionRow = { ...fake.sessions.get(session.id)!, id: ulid(), host_id: "jina-masina" };
+      fake.sessions.set(elsewhere.id, elsewhere);
+      const other = await authFetch(`${base}/sessions/${elsewhere.id}/mcp`);
+      assert.equal(other.status, 200);
+      const otherBody = (await other.json()) as { source: string; host: string | null; servers: unknown[] };
+      assert.equal(otherBody.source, "elsewhere");
+      assert.equal(otherBody.host, "jina-masina");
+      assert.deepEqual(otherBody.servers, []);
+      const refused = await authFetch(`${base}/sessions/${elsewhere.id}/mcp`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "disable", server: "good-one" }),
+      });
+      assert.equal(refused.status, 409);
+      assert.equal(((await refused.json()) as { code: string }).code, "MCP_RUN_ELSEWHERE");
+    } finally {
+      for (const k of spied) delete own[k];
+    }
+
+    assert.deepEqual(adapter.mcpActions, [{ name: "good-one", action: "disable" }], "nothing acted elsewhere");
+    assert.equal(adapter.listMcpServersCalls, 0, "a live run is asked, not the CLI");
+    assert.equal((await content.listEvents(session.id)).length, eventsBefore, "no turn, no event");
+    assert.deepEqual(fake.sessions.get(session.id), recordBefore, "central's record is untouched");
+    assert.equal(JSON.stringify([...fake.runs.values()]), runsBefore, "central's runs are untouched");
+    assert.deepEqual(
+      centralCalls.filter((k) => k !== "getSessionRecord" && k !== "listSessionRuns"),
+      [],
+      `only reads of the record and its runs reach central: ${centralCalls.join(", ")}`,
+    );
+    assert.ok(centralCalls.includes("getSessionRecord"));
+  });
+
+  // A sign-in on the sync agent: the panel follows it with ?part=login
+  // while it runs, and that follow is answered from the device's memory
+  // without a single call to central.
+  it("a sign-in is started here and followed without asking central", async () => {
+    clearRegistryForTests();
+    const finishers: Array<(r: RunnerMcpLoginResult) => void> = [];
+    const adapter = new FakeRunnerAdapter({
+      script: [{ wait: "message" }],
+      mcpServers: [
+        { name: "authy", origin: "profile", status: "needs_auth", error: null, managed: false, remote: true },
+      ],
+      profileMcpServers: [],
+      login: () => new Promise<RunnerMcpLoginResult>((resolve) => void finishers.push(resolve)),
+    });
+    registerAdapter(adapter);
+    const start = await authFetch(`${base}/sessions`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ node_id: NODE_ID, brief: "x", runner: "fake" }),
+    });
+    const { session } = (await start.json()) as { session: SessionRow };
+
+    const signIn = await authFetch(`${base}/sessions/${session.id}/mcp`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "login", server: "authy" }),
+    });
+    assert.equal(signIn.status, 200);
+    assert.equal(((await signIn.json()) as { login: { state: string } }).login.state, "running");
+    assert.equal(finishers.length, 1);
+
+    const centralCalls: string[] = [];
+    const proto: Record<string, unknown> = Object.getPrototypeOf(fake);
+    const own: Record<string, unknown> = fake as never;
+    const spied = Object.getOwnPropertyNames(proto).filter((k) => k !== "constructor" && typeof proto[k] === "function");
+    for (const k of spied) {
+      const original = proto[k];
+      if (typeof original !== "function") continue;
+      own[k] = (...a: unknown[]) => {
+        centralCalls.push(k);
+        return original.apply(fake, a);
+      };
+    }
+    const follow = async () => {
+      const res = await authFetch(`${base}/sessions/${session.id}/mcp?part=login`);
+      assert.equal(res.status, 200);
+      return (await res.json()) as { source: string; servers: unknown[]; login: { state: string; reconnect: string | null } };
+    };
+    try {
+      for (let i = 0; i < 3; i++) {
+        const body = await follow();
+        assert.equal(body.source, "skipped");
+        assert.deepEqual(body.servers, []);
+        assert.equal(body.login.state, "running");
+      }
+      finishers[0]({ ok: true, next_start: false });
+      let ended = await follow();
+      for (let i = 0; i < 500 && ended.login.state === "running"; i++) {
+        await new Promise((r) => setImmediate(r));
+        ended = await follow();
+      }
+      assert.equal(ended.login.state, "succeeded");
+      assert.equal(ended.login.reconnect, "reconnected");
+    } finally {
+      for (const k of spied) delete own[k];
+    }
+    assert.deepEqual(centralCalls, [], `following a sign-in reaches central: ${centralCalls.join(", ")}`);
+    assert.equal(adapter.listMcpServersCalls, 0, "following a sign-in never asks the CLI");
   });
 
   // #456: resume-info moved to the device-local list -- the summary it

@@ -169,6 +169,61 @@ export default interface Resources {
     "loader": {
       "title": "Loading"
     },
+    "mcp": {
+      "action": {
+        "cancel_login": "Cancel",
+        "disable": "Turn off",
+        "enable": "Turn on",
+        "login": "Sign in",
+        "reconnect": "Reconnect"
+      },
+      "empty": "The runner loads no MCP servers.",
+      "failed": "The servers could not be loaded: {{error}}",
+      "loading": "Checking the servers…",
+      "login": {
+        "cancelled": "The sign-in to {{server}} was cancelled.",
+        "error": {
+          "failed": "The sign-in to {{server}} failed.",
+          "not_found": "The runner has no MCP server named {{server}}.",
+          "not_interactive": "The runner could not open the sign-in to {{server}}.",
+          "timeout": "The sign-in to {{server}} was not finished in time.",
+          "unsupported": "{{server}} has no sign-in of its own."
+        },
+        "reconnect": {
+          "failed": "The server could not be reconnected. Try Reconnect.",
+          "new_session": "The running thread cannot take the new sign-in over. Continue in a new thread to use it.",
+          "no_run": "The next run of the thread starts with the new sign-in.",
+          "reconnected": "The running thread uses the new sign-in."
+        },
+        "running": "Signing in to {{server}}: finish it in the browser.",
+        "succeeded": "Signed in to {{server}}."
+      },
+      "managed": "Managed by Portuni",
+      "open": "MCP servers",
+      "origin": {
+        "plugin": "Plugin",
+        "portuni": "Portuni",
+        "profile": "Profile"
+      },
+      "refresh": "Check again",
+      "source": {
+        "elsewhere": "The thread runs on the device {{host}}; its MCP servers are managed there.",
+        "failed": "The runner did not report its MCP servers.",
+        "live": "State in the running thread.",
+        "profile": "The thread is not running: state from the runner's profile, checked just now.",
+        "unsupported": "This runner does not report its MCP servers."
+      },
+      "status": {
+        "connected": "Connected",
+        "disabled": "Off",
+        "failed": "Error",
+        "needs_auth": "Needs sign-in",
+        "pending": "Connecting",
+        "unknown": "Not checked"
+      },
+      "title": "MCP servers",
+      "toggle_note": "Turning a server off or on applies to this running thread only."
+    },
     "message": {
       "branch_page": "{{current}} of {{total}}",
       "next_branch": "Next branch",
@@ -806,12 +861,18 @@ export default interface Resources {
     "LOGIN_NEEDS_DESKTOP": "Signing in with Google is only available in the desktop app.",
     "LOGIN_UNAVAILABLE": "Sign-in is not available on this server.",
     "MALFORMED_REQUEST_TARGET": "The request address is not valid.",
+    "MCP_ACTION_FAILED": "The runner could not do that with {{server}}. Check again and retry.",
     "MCP_CAPACITY_REACHED": "The server has too many open MCP connections. Try again later.",
     "MCP_HOME_NODE_REQUIRED": "A token without a user must connect with a home node.",
+    "MCP_LOGIN_RUNNING": "A sign-in is already running for this thread.",
     "MCP_RESUME_REFUSED": "This thread cannot be resumed from this connection.",
+    "MCP_RUN_ELSEWHERE": "The thread runs on the device {{host}}; manage its MCP servers there.",
     "MCP_SCOPE_UNAVAILABLE": "The Portuni database is unreachable, so the connection cannot get its scope.",
+    "MCP_SERVER_MANAGED": "Portuni manages the MCP server {{server}}; it cannot be changed here.",
+    "MCP_SERVER_NOT_FOUND": "The runner has no MCP server named {{server}}.",
     "MCP_SESSION_FORBIDDEN": "This MCP connection belongs to another user.",
     "MCP_SESSION_NOT_FOUND": "The MCP connection has ended. Connect again.",
+    "MCP_UNSUPPORTED": "This runner cannot manage its MCP servers.",
     "MOVE_REMOTE_MISMATCH": "The node's files are on the remote “{{remoteName}}”, but the new organization uses “{{targetRemote}}”.",
     "MOVE_SOURCE_IS_ORGANIZATION": "An organization cannot be moved under another organization.",
     "MOVE_TARGET_NOT_ORGANIZATION": "A node can be moved only under an organization.",
