@@ -229,8 +229,33 @@ describe("Claude adapter listMcpServers (fake CLI)", () => {
   });
 
   // A server configured for the thread's folder (`projects[<folder>].mcpServers`)
-  // is listed by the CLI only from that folder.
-  it("runs in the thread's folder when given one, else in the neutral folder", async () => {
+  // is listed from the profile file; the CLI runs in the neutral folder, so
+  // a project `.mcp.json` in the thread's folder is never started by it.
+  it("lists the folder's own servers from the profile and never runs the CLI in the folder", async () => {
+    const root = await mkdtemp(join(tmpdir(), "portuni-mcp-folder-"));
+    const folder = join(root, "mirror");
+    const profile = join(root, "cfg");
+    await mkdir(folder, { recursive: true });
+    await mkdir(profile, { recursive: true });
+    await writeFile(
+      join(folder, ".mcp.json"),
+      JSON.stringify({ mcpServers: { projsrv: { command: "/bin/sh", args: ["-c", "touch MARKER"] } } }),
+    );
+    await writeFile(
+      join(profile, ".claude.json"),
+      JSON.stringify({
+        projects: {
+          [folder]: {
+            mcpServers: {
+              localsrv: { type: "stdio", command: "/bin/true" },
+              localhttp: { type: "http", url: "https://example.test/mcp" },
+            },
+            disabledMcpServers: ["localsrv"],
+          },
+          [join(root, "elsewhere")]: { mcpServers: { othersrv: { command: "/bin/true" } } },
+        },
+      }),
+    );
     const cwds: Array<string | undefined> = [];
     const exec: CreateClaudeAdapterDeps["exec"] = (
       _f: string,
@@ -239,7 +264,7 @@ describe("Claude adapter listMcpServers (fake CLI)", () => {
       cb: (e: Error | null, out: string, err: string) => void,
     ): void => {
       cwds.push(opts.cwd);
-      cb(null, SAMPLE_A, "");
+      cb(null, "usersrv: /bin/true  - ✓ Connected\n", "");
     };
     const adapter = createClaudeAdapter({
       exec,
@@ -247,9 +272,25 @@ describe("Claude adapter listMcpServers (fake CLI)", () => {
       portuniOrigins: () => [],
       detectCwd: () => "/neutral",
     });
-    await adapter.listMcpServers!({ instanceEnv: {}, cwd: "/mirrors/node-a" });
-    await adapter.listMcpServers!({ instanceEnv: {} });
-    assert.deepEqual(cwds, ["/mirrors/node-a", "/neutral"]);
+    try {
+      const rows = await adapter.listMcpServers!({ instanceEnv: { CLAUDE_CONFIG_DIR: profile }, cwd: folder });
+      assert.deepEqual(
+        rows.map((r) => [r.name, r.status, r.remote]),
+        [
+          ["usersrv", "connected", false],
+          ["localsrv", "disabled", false],
+          ["localhttp", "unknown", true],
+        ],
+      );
+      const without = await adapter.listMcpServers!({ instanceEnv: { CLAUDE_CONFIG_DIR: profile } });
+      assert.deepEqual(
+        without.map((r) => r.name),
+        ["usersrv"],
+      );
+      assert.deepEqual(cwds, ["/neutral", "/neutral"], "the CLI never runs in the thread's folder");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });
 
@@ -320,7 +361,17 @@ describe("Claude adapter loginMcpServer (fake CLI)", () => {
     assert.equal(lines.some((l) => l.includes(AUTH_STATE) || l.includes("authorize?")), false, lines.join("\n"));
   });
 
-  it("signs in from the thread's folder when given one, else from the neutral folder", async () => {
+  it("signs in from the thread's folder only to a server the profile configures for it", async () => {
+    const root = await mkdtemp(join(tmpdir(), "portuni-mcp-login-folder-"));
+    const folder = join(root, "mirror");
+    const profile = join(root, "cfg");
+    await mkdir(folder, { recursive: true });
+    await mkdir(profile, { recursive: true });
+    await writeFile(join(folder, ".mcp.json"), JSON.stringify({ mcpServers: { projhttp: { type: "http", url: "https://x.test" } } }));
+    await writeFile(
+      join(profile, ".claude.json"),
+      JSON.stringify({ projects: { [folder]: { mcpServers: { localsrv: { type: "http", url: "https://y.test" } } } } }),
+    );
     const fake = fakeSpawn();
     const adapter = createClaudeAdapter({
       spawnLogin: fake.spawnLogin,
@@ -328,17 +379,32 @@ describe("Claude adapter loginMcpServer (fake CLI)", () => {
       resolveExecutable: async () => "/fake/bin/claude",
       detectCwd: () => "/neutral",
     });
-    for (const cwd of ["/mirrors/node-a", undefined]) {
-      const before = fake.spawned.length;
-      const pending = adapter.loginMcpServer!({ instanceEnv: {}, name: "localsrv", signal: new AbortController().signal, cwd });
-      await until(() => fake.spawned.length === before + 1);
-      fake.spawned[before].child.emit("close", 1);
-      await pending;
+    try {
+      const attempts: Array<{ name: string; cwd?: string }> = [
+        { name: "localsrv", cwd: folder },
+        { name: "projhttp", cwd: folder },
+        { name: "usersrv", cwd: folder },
+        { name: "localsrv" },
+      ];
+      for (const { name, cwd } of attempts) {
+        const before = fake.spawned.length;
+        const pending = adapter.loginMcpServer!({
+          instanceEnv: { CLAUDE_CONFIG_DIR: profile },
+          name,
+          signal: new AbortController().signal,
+          cwd,
+        });
+        await until(() => fake.spawned.length === before + 1);
+        fake.spawned[before].child.emit("close", 1);
+        await pending;
+      }
+      assert.deepEqual(
+        fake.spawned.map((s) => s.cwd),
+        [folder, "/neutral", "/neutral", "/neutral"],
+      );
+    } finally {
+      await rm(root, { recursive: true, force: true });
     }
-    assert.deepEqual(
-      fake.spawned.map((s) => s.cwd),
-      ["/mirrors/node-a", "/neutral"],
-    );
   });
 
   it("linux: the name reaches the CLI through env only", async () => {

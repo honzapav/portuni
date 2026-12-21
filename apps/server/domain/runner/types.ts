@@ -227,8 +227,9 @@ export interface RunnerAdapter {
   capabilities?(input: { instanceEnv: Readonly<Record<string, string>>; maxAgeMs?: number }): Promise<RunnerCapabilities>;
   // The MCP servers the instance's profile configures, each checked by the
   // runner (it connects to them), without a live run. `cwd` is the
-  // thread's folder: the profile scopes some servers to a folder, so the
-  // runner lists them only from there. Left out, a neutral folder.
+  // thread's folder: the servers the profile configures for that folder
+  // alone are listed too. The runner never starts a server for the
+  // listing from the folder's own content (a project `.mcp.json`).
   listMcpServers?(input: { instanceEnv: Readonly<Record<string, string>>; cwd?: string }): Promise<RunnerMcpServer[]>;
   // Signs the instance's profile in to one MCP server: the runner opens
   // the browser and waits for the user. Resolves when the runner is done;
@@ -237,7 +238,8 @@ export interface RunnerAdapter {
     instanceEnv: Readonly<Record<string, string>>;
     name: string;
     signal: AbortSignal;
-    // The thread's folder, as for listMcpServers.
+    // The thread's folder, as for listMcpServers: a server the profile
+    // configures for it alone is signed in to there.
     cwd?: string;
   }): Promise<RunnerMcpLoginResult>;
 }

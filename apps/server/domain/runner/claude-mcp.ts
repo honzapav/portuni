@@ -229,3 +229,36 @@ export function restoreProfileMcpServer(config: unknown, name: string, disabledI
   }
   return changed;
 }
+
+// The servers the profile configures for one folder alone (local scope,
+// `projects[<folder>].mcpServers`), read off the parsed profile without
+// starting any. Their state is not checked ("unknown"); one the folder's
+// entry switches off is "disabled". A project's `.mcp.json` is not read:
+// it is the folder's content, possibly someone else's, and the runner's
+// runs do not load it.
+export function folderMcpServers(config: unknown, folders: readonly string[]): RunnerMcpServer[] {
+  const keys = new Set(folders);
+  const servers: RunnerMcpServer[] = [];
+  const seen = new Set<string>();
+  for (const [key, entry] of projectEntries(config)) {
+    if (!keys.has(key)) continue;
+    const configured = entry.mcpServers;
+    if (!configured || typeof configured !== "object" || Array.isArray(configured)) continue;
+    const disabled = disabledList(entry) ?? [];
+    for (const [name, cfg] of Object.entries(configured as Record<string, unknown>)) {
+      if (seen.has(name)) continue;
+      seen.add(name);
+      const type = cfg && typeof cfg === "object" ? (cfg as { type?: unknown }).type : undefined;
+      const managed = name === PORTUNI_MCP_SERVER;
+      servers.push({
+        name,
+        origin: managed ? "portuni" : "profile",
+        status: disabled.includes(name) ? "disabled" : "unknown",
+        error: null,
+        managed,
+        remote: type === "http" || type === "sse",
+      });
+    }
+  }
+  return servers;
+}

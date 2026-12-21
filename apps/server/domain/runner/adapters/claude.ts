@@ -12,7 +12,7 @@
 import { execFile as nodeExecFile, type ExecFileOptions } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { spawn as nodeSpawn, type ChildProcess } from "node:child_process";
-import { access, readFile, stat } from "node:fs/promises";
+import { access, readFile, realpath, stat } from "node:fs/promises";
 import { constants as fsConstants } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, isAbsolute, join, resolve as resolvePath } from "node:path";
@@ -48,6 +48,7 @@ import {
   type ClaudeInitCommands,
 } from "../claude-capabilities.js";
 import {
+  folderMcpServers,
   liveMcpServers,
   mcpLoginCommand,
   mcpLoginOutcome,
@@ -2185,9 +2186,11 @@ export function createClaudeAdapter(deps: CreateClaudeAdapterDeps = {}): RunnerA
 
   // The profile's servers without a live run. The CLI connects to each
   // one to report its state; its output carries no credential, and only
-  // the parsed rows leave this function. It runs in the thread's folder,
-  // where the live run runs: a server configured for that folder
-  // (`projects[<folder>].mcpServers`) is listed only from there.
+  // the parsed rows leave this function. It runs in the neutral folder,
+  // never the thread's: there the CLI would also start the folder's
+  // approved `.mcp.json` servers, content the runs do not load. The
+  // servers the profile configures for the thread's folder alone are
+  // added from the profile file, unchecked (folderMcpServers).
   async function listMcpServers(input: {
     instanceEnv: Readonly<Record<string, string>>;
     cwd?: string;
@@ -2200,7 +2203,7 @@ export function createClaudeAdapter(deps: CreateClaudeAdapterDeps = {}): RunnerA
         ["mcp", "list"],
         {
           timeout: mcpListTimeoutMs,
-          cwd: input.cwd ?? execCwd(),
+          cwd: execCwd(),
           env: buildEnv(input.instanceEnv),
           maxBuffer: 4 * 1024 * 1024,
         },
@@ -2214,13 +2217,40 @@ export function createClaudeAdapter(deps: CreateClaudeAdapterDeps = {}): RunnerA
         },
       );
     });
-    return parseClaudeMcpList(stdout, portuniOrigins());
+    const listed = parseClaudeMcpList(stdout, portuniOrigins());
+    if (!input.cwd) return listed;
+    const names = new Set(listed.map((m) => m.name));
+    const local = await profileFolderMcpServers(input.instanceEnv, input.cwd);
+    return [...listed, ...local.filter((m) => !names.has(m.name))];
+  }
+
+  // The profile's servers for one folder (`projects[<folder>].mcpServers`
+  // under the folder's path or its real path), read from the file the CLI
+  // reads (`.config.json` while it exists). An unreadable profile has none.
+  async function profileFolderMcpServers(
+    instanceEnv: Readonly<Record<string, string>>,
+    folder: string,
+  ): Promise<RunnerMcpServer[]> {
+    const real = await realpath(folder).catch(() => folder);
+    for (const path of claudeProfileConfigPaths(instanceEnv, execCwd())) {
+      const text = await readFile(path, "utf8").catch(() => null);
+      if (text === null) continue;
+      try {
+        return folderMcpServers(JSON.parse(text), [folder, real]);
+      } catch {
+        return [];
+      }
+    }
+    return [];
   }
 
   // `claude mcp login <name>` with the instance's env, in a pseudo-
-  // terminal (mcpLoginCommand), in the thread's folder as listMcpServers.
-  // Its output holds the authorization URL; it is kept in memory to read
-  // the outcome and never logged.
+  // terminal (mcpLoginCommand). A server the profile configures for the
+  // thread's folder alone is signed in to from that folder, where the CLI
+  // finds it; every other name from the neutral folder, so a `.mcp.json`
+  // in the thread's folder is never what the name resolves to. Its output
+  // holds the authorization URL; it is kept in memory to read the outcome
+  // and never logged.
   async function loginMcpServer(input: {
     instanceEnv: Readonly<Record<string, string>>;
     name: string;
@@ -2237,6 +2267,12 @@ export function createClaudeAdapter(deps: CreateClaudeAdapterDeps = {}): RunnerA
       if (value && env[key] === undefined) env[key] = value;
     }
     const command = mcpLoginCommand(executable, input.name, env, platform);
+    const folder = input.cwd;
+    const local =
+      folder !== undefined &&
+      (await profileFolderMcpServers(input.instanceEnv, folder)).some((m) => m.name === input.name);
+    if (input.signal.aborted) return { ok: false, error: "cancelled" };
+    const cwd = local ? folder : execCwd();
     return new Promise<RunnerMcpLoginResult>((resolve) => {
       let output = "";
       let settled = false;
@@ -2270,7 +2306,7 @@ export function createClaudeAdapter(deps: CreateClaudeAdapterDeps = {}): RunnerA
       const timer = setTimeout(() => end("timeout"), mcpLoginTimeoutMs);
       try {
         child = spawnLogin(command.file, command.args, {
-          cwd: input.cwd ?? execCwd(),
+          cwd,
           env: command.env,
           detached: platform !== "win32",
           stdio: ["pipe", "pipe", "pipe"],
