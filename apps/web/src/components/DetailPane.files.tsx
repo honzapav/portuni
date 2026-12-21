@@ -6,7 +6,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { loadShowtimeEnabled } from "../lib/settings";
-import { formatDateTime, formatRelative, parseServerTimestamp } from "../lib/format";
+import { formatDateTime, formatRelativeSince, parseServerTimestamp } from "../lib/format";
 import { useLocale } from "../lib/use-locale";
 import { useMinuteNow } from "../lib/use-minute-now";
 import { isShowtimePath, showtimeInstalled } from "../lib/showtime";
@@ -2069,7 +2069,7 @@ function ModifiedAt({ at }: { at: string | null }) {
       title={formatDateTime(locale, date)}
       className="shrink-0 text-[11px] whitespace-nowrap text-[var(--color-text-dim)]"
     >
-      {formatRelative(locale, date.getTime(), now)}
+      {formatRelativeSince(locale, date.getTime(), now)}
     </span>
   );
 }

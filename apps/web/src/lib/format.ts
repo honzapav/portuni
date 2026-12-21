@@ -98,6 +98,13 @@ export function formatRelative(locale: string, fromMs: number, nowMs: number): s
   return rtf.format(sign * Math.floor(h / 24), "day");
 }
 
+// formatRelative for an instant that has already happened (a file's last
+// change): a time past nowMs is another machine's clock or a row that arrived
+// between clock ticks, and reads "now" instead of "in 5 minutes".
+export function formatRelativeSince(locale: string, fromMs: number, nowMs: number): string {
+  return formatRelative(locale, Math.min(fromMs, nowMs), nowMs);
+}
+
 export function formatNumber(locale: string, n: number, options: Intl.NumberFormatOptions = {}): string {
   return numberFormat(locale, options).format(n);
 }
