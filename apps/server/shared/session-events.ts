@@ -58,7 +58,12 @@ export interface UserMessageEvent {
 
 export interface AssistantMessageEvent {
   kind: "assistant_message";
-  payload: { text: string };
+  // `command`: the text is the output of a runner's own slash command
+  // (/context, /usage, /compact ...), written by the runner and not by the
+  // model; the chat shows it as a system line. `name` is without the slash;
+  // `args` and `failed` only when the runner says so. Absent on every reply
+  // of the model and on rows written before it existed.
+  payload: { text: string; command?: { name: string; args?: string; failed?: boolean } };
 }
 
 export interface ReasoningEvent {

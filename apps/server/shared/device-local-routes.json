@@ -12,6 +12,7 @@
     { "method": "GET", "pattern": "/hosts/local", "example": "/hosts/local" },
     { "method": "GET", "pattern": "/runners/{runner}/models", "example": "/runners/claude/models" },
     { "method": "GET", "pattern": "/runners/{runner}/defaults", "example": "/runners/fake/defaults" },
+    { "method": "GET", "pattern": "/runners/{runner}/capabilities", "example": "/runners/fake/capabilities" },
     { "method": "GET", "pattern": "/runners/instances", "example": "/runners/instances" },
     { "method": "POST", "pattern": "/runners/instances", "example": "/runners/instances" },
     { "method": "PATCH", "pattern": "/runners/instances/{id}", "example": "/runners/instances/01INST" },
@@ -40,6 +41,9 @@
     { "method": "POST", "pattern": "/sessions/{id}/handoff", "example": "/sessions/abc123/handoff" },
     { "method": "GET", "pattern": "/sessions/{id}/events", "example": "/sessions/abc123/events?after=5" },
     { "method": "GET", "pattern": "/sessions/{id}/signals", "example": "/sessions/abc123/signals" },
+    { "method": "GET", "pattern": "/sessions/{id}/context", "example": "/sessions/abc123/context" },
+    { "method": "GET", "pattern": "/sessions/{id}/mcp", "example": "/sessions/abc123/mcp?part=login" },
+    { "method": "POST", "pattern": "/sessions/{id}/mcp", "example": "/sessions/abc123/mcp" },
     { "method": "GET", "pattern": "/sessions/{id}/resume-info", "example": "/sessions/abc123/resume-info" },
     { "method": "POST", "pattern": "/sessions/resume-info", "example": "/sessions/resume-info" },
     { "method": "POST", "pattern": "/sessions/{id}/questions/{requestId}", "example": "/sessions/abc123/questions/req-1" }

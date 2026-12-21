@@ -331,6 +331,8 @@ export type ActivityRow = { kind: "activity"; key: string; runId: string | null;
 export type TranscriptRow =
   | { kind: "prompt"; key: string; text: string }
   | { kind: "answer"; key: string; text: string }
+  // The output of a runner's own slash command: a system line, not a reply.
+  | { kind: "command_output"; key: string; text: string; name: string; failed: boolean }
   | ActivityRow
   | { kind: "question"; key: string; title: string; code?: QuestionCode; params?: ChatEventParams }
   | { kind: "compaction"; key: string }
@@ -406,10 +408,16 @@ export function deriveTranscriptRows(events: readonly ChatEvent[], liveRunId: st
         close();
         rows.push({ kind: "prompt", key: `e${seq}`, text: event.payload.text });
         break;
-      case "assistant_message":
+      case "assistant_message": {
         close();
-        rows.push({ kind: "answer", key: `e${seq}`, text: event.payload.text });
+        const command = event.payload.command;
+        rows.push(
+          command
+            ? { kind: "command_output", key: `e${seq}`, text: event.payload.text, name: command.name, failed: command.failed === true }
+            : { kind: "answer", key: `e${seq}`, text: event.payload.text },
+        );
         break;
+      }
       case "reasoning":
         push({ kind: "reasoning", seq, summary: event.payload.summary, durationMs: event.payload.duration_ms ?? null });
         break;
@@ -559,19 +567,6 @@ export function activitySummary(items: readonly ActivityItem[], t: ChatT): { tex
   if (failed) parts.push(t(($) => $.activity.failed, { ns: "chat", count: failed }));
   if (parts.length === 0 && items.some((i) => i.kind === "reasoning")) parts.push(t(($) => $.activity.thought, { ns: "chat" }));
   return { text: parts.join(" · "), failed };
-}
-
-// How an activity group shows. `userOpen` is the header's last click, null
-// until the first one. Without a click a live group is open on its running
-// tool and a historical one is collapsed; a click always wins, so the
-// header collapses a live group too and expands it to every call.
-export function activityGroupView(
-  live: boolean,
-  userOpen: boolean | null,
-  hasRunning: boolean,
-): { open: boolean; runningOnly: boolean } {
-  const open = userOpen ?? live;
-  return { open, runningOnly: open && userOpen === null && hasRunning };
 }
 
 // Whether the thread has a live run for the UI's purposes (working row,

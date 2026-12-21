@@ -56,6 +56,16 @@ entry in `is_device_local_path` (`apps/desktop/src/lib.rs`) and a handler in
   `deleted_local`. REST derives `sync_class` from the bucket array;
   `portuni_status` serializes the raw `StatusResult`, so `entry.class` must
   give the same answer.
+- **The disk mtime rides on the scan's own stat.** `localFileFacts` (the
+  stat-guarded hash, `localHashFor`'s source) returns the mtime of the stat
+  it already takes; `StatusFileEntry.local_modified_at` and the REST
+  `SyncStatusFile.local_modified_at` / `UntrackedFile.local_modified_at`
+  carry it as ISO, null when the file is not on this device. A row the scan
+  classifies without hashing (native, no remote routed) and an untracked
+  file get one plain `stat` (`diskModifiedAt`), never a content read. Both routers build the
+  payload with `domain/sync/status-response.ts`. The last push
+  (`files.last_pushed_at`, the pusher's `users.name`) comes from node detail,
+  not the scan, and node detail returns it as null in a personal workspace.
 - **Personal workspace scan.** `statusScan` computes `isLocalWorkspace()` once
   and short-circuits every row before touching an adapter: tracked and
   present is `clean`, tracked and gone from disk is `deleted_local`.

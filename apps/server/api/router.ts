@@ -125,6 +125,9 @@ import {
   handlePostSessionsResumeInfo,
   handleGetSessionScope,
   handleGetSessionSignals,
+  handleGetSessionContext,
+  handleGetSessionMcp,
+  handlePostSessionMcp,
   handleInterruptSession,
   handleListNodeSessions,
   handleListSessionEvents,
@@ -145,6 +148,7 @@ import {
   handleListRunnerInstances,
   handleListRunnerModels,
   handleGetRunnerDefaults,
+  handleGetRunnerCapabilities,
   handleGetLocalHost,
   handleListRunners,
   handleSetRunnerInstanceOrgDefault,
@@ -826,6 +830,20 @@ async function routeSessions(
     await handleGetSessionResumeInfo(req, res, identity, decodeURIComponent(resumeInfoMatch[1]), url);
     return true;
   }
+  const contextMatch = pathname.match(/^\/sessions\/([^/]+)\/context$/);
+  if (contextMatch && method === "GET") {
+    await handleGetSessionContext(req, res, identity, decodeURIComponent(contextMatch[1]), url);
+    return true;
+  }
+  const mcpMatch = pathname.match(/^\/sessions\/([^/]+)\/mcp$/);
+  if (mcpMatch && method === "GET") {
+    await handleGetSessionMcp(req, res, identity, decodeURIComponent(mcpMatch[1]), url);
+    return true;
+  }
+  if (mcpMatch && method === "POST") {
+    await handlePostSessionMcp(req, res, identity, decodeURIComponent(mcpMatch[1]));
+    return true;
+  }
   const signalsMatch = pathname.match(/^\/sessions\/([^/]+)\/signals$/);
   if (signalsMatch && method === "GET") {
     await handleGetSessionSignals(req, res, identity, decodeURIComponent(signalsMatch[1]));
@@ -973,6 +991,11 @@ async function routeRunners(
   const defaultsMatch = pathname.match(/^\/runners\/([^/]+)\/defaults$/);
   if (defaultsMatch && method === "GET") {
     await handleGetRunnerDefaults(req, res, decodeURIComponent(defaultsMatch[1]), url);
+    return true;
+  }
+  const capabilitiesMatch = pathname.match(/^\/runners\/([^/]+)\/capabilities$/);
+  if (capabilitiesMatch && method === "GET") {
+    await handleGetRunnerCapabilities(req, res, decodeURIComponent(capabilitiesMatch[1]), url);
     return true;
   }
   if (pathname === "/runners/instances" && method === "GET") {

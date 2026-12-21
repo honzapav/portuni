@@ -12,7 +12,6 @@ import {
   deltaBuffersAfter,
   collapseToolCalls,
   deriveTranscriptRows,
-  activityGroupView,
   activitySummary,
   workingPhase,
   turnInFlight,
@@ -285,6 +284,25 @@ const runStarted = (seq: number, runId = "R1") =>
   ev(seq, "run_started", { run_id: runId, runner: "claude", instance_id: null, resume: null });
 
 describe("deriveTranscriptRows", () => {
+  it("a slash command's output is a command row; a reply, and a row stored before the field, stay answers", () => {
+    const rows = deriveTranscriptRows(
+      [
+        ev(1, "user_message", { text: "/compact", source: "chat" }),
+        runStarted(2),
+        ev(3, "assistant_message", { text: "Error: No messages to compact", command: { name: "compact", failed: true } }),
+        ev(4, "user_message", { text: "/context", source: "chat" }),
+        ev(5, "assistant_message", { text: "## Context Usage", command: { name: "context" } }),
+        ev(6, "user_message", { text: "hi", source: "chat" }),
+        ev(7, "assistant_message", { text: "Hello." }),
+      ],
+      null,
+    );
+    assert.deepEqual(rows.map((r) => r.kind), ["prompt", "command_output", "prompt", "command_output", "prompt", "answer"]);
+    assert.deepEqual(rows[1], { kind: "command_output", key: "e3", text: "Error: No messages to compact", name: "compact", failed: true });
+    assert.deepEqual(rows[3], { kind: "command_output", key: "e5", text: "## Context Usage", name: "context", failed: false });
+    assert.deepEqual(rows[5], { kind: "answer", key: "e7", text: "Hello." });
+  });
+
   it("a subagent's calls nest under the main agent's Task call and stay out of the group", () => {
     const sub = (seq: number, id: string, status: "started" | "completed") => {
       const e = toolEv(seq, id, "Read", status);
@@ -520,27 +538,6 @@ describe("activitySummary", () => {
       items(Array.from({ length: n }, () => ["Bash", status] as ["Bash", "completed" | "failed"]));
     assert.equal(activitySummary([...bash(2, "failed"), ...bash(3, "completed")], tChatCs).text, "5 příkazů · 2 selhaly");
     assert.equal(activitySummary([reasoning(1, 300), ...bash(1, "completed")], tChatCs).text, "1 příkaz · uvažoval 1 s");
-  });
-});
-
-describe("activityGroupView", () => {
-  it("opens a live group on its running tool until the header is clicked", () => {
-    assert.deepEqual(activityGroupView(true, null, true), { open: true, runningOnly: true });
-    assert.deepEqual(activityGroupView(true, null, false), { open: true, runningOnly: false });
-  });
-
-  it("collapses a live group when the header is clicked", () => {
-    assert.deepEqual(activityGroupView(true, false, true), { open: false, runningOnly: false });
-  });
-
-  it("expands a live group to every call on a second click", () => {
-    assert.deepEqual(activityGroupView(true, true, true), { open: true, runningOnly: false });
-  });
-
-  it("keeps a historical group collapsed until it is clicked", () => {
-    assert.deepEqual(activityGroupView(false, null, false), { open: false, runningOnly: false });
-    assert.deepEqual(activityGroupView(false, true, false), { open: true, runningOnly: false });
-    assert.deepEqual(activityGroupView(false, false, false), { open: false, runningOnly: false });
   });
 });
 

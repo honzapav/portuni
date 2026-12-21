@@ -6,6 +6,13 @@
 // issues land (#318 adds them); for now it holds only what the storage layer
 // (store.ts) needs to type and cap event payloads.
 
+import type {
+  RunnerCapabilitiesInfo,
+  RunnerContextBreakdownInfo,
+  SessionMcpLoginError,
+  SessionMcpOrigin,
+  SessionMcpStatus,
+} from "../../shared/api-types.js";
 import type { ModelDescriptionCode } from "../../shared/chat-event-codes.js";
 import type { CanonicalEvent, QuestionDecision } from "../../shared/session-events.js";
 
@@ -93,6 +100,29 @@ export interface RunnerDefaultsInput {
   instanceDefaults: { model?: string; effort?: EffortLevel } | null;
 }
 
+// What an instance of the runner offers without running a turn (GET
+// /runners/:runner/capabilities); the wire shape is the shared one.
+export type RunnerCapabilities = RunnerCapabilitiesInfo;
+
+export type RunnerContextBreakdown = RunnerContextBreakdownInfo;
+
+// One MCP server as a runner reports it (the panel's row without its
+// derived `can_login`). `remote`: a transport the runner can sign in to.
+export interface RunnerMcpServer {
+  name: string;
+  origin: SessionMcpOrigin;
+  status: SessionMcpStatus;
+  error: string | null;
+  managed: boolean;
+  remote: boolean;
+}
+export type RunnerMcpServerAction = "reconnect" | "enable" | "disable";
+// `next_start`: the sign-in finishes outside the runner (a claude.ai
+// connector) and a running process does not take it over.
+export type RunnerMcpLoginResult =
+  | { ok: true; next_start: boolean }
+  | { ok: false; error: SessionMcpLoginError | "cancelled" };
+
 export interface RunStart {
   sessionId: string;
   runId: string;
@@ -152,6 +182,15 @@ export interface RunHandle {
   // own default. Reasoning effort has no equivalent live setter (SDK
   // limitation); it only ever applies from the next run.
   setModel(model: string | null): Promise<void>;
+  // What the live run's context holds by category, read without a model
+  // turn. A runner without it cannot tell.
+  contextUsage?(): Promise<RunnerContextBreakdown>;
+  // The MCP servers the live run loads and their state, read without a
+  // model turn. A runner without it cannot tell.
+  mcpServers?(): Promise<RunnerMcpServer[]>;
+  // Reconnects, enables or disables one of the live run's MCP servers for
+  // this run only. Refuses a managed server.
+  setMcpServer?(name: string, action: RunnerMcpServerAction): Promise<void>;
   agentSessionId(): string | null;
   // The runner's own child process id, or null when the adapter has none
   // (the fake adapter, or a real one that hasn't captured it yet) -- the
@@ -179,4 +218,28 @@ export interface RunnerAdapter {
   // models(), this may start the runner once to ask for its list: the
   // account's default model is known only to the runner itself.
   defaults?(input: RunnerDefaultsInput): Promise<RunnerDefaults>;
+  // The instance's slash commands, skills, account and plan limits, read
+  // without a model turn (it may start the runner to ask). A runner without
+  // it offers no commands.
+  // `maxAgeMs` asks for an answer no older than that (the context ring's
+  // panel shows the plan limits as they are now); left out, a cached
+  // answer may be served while a fresh one is read.
+  capabilities?(input: { instanceEnv: Readonly<Record<string, string>>; maxAgeMs?: number }): Promise<RunnerCapabilities>;
+  // The MCP servers the instance's profile configures, each checked by the
+  // runner (it connects to them), without a live run. `cwd` is the
+  // thread's folder: the servers the profile configures for that folder
+  // alone are listed too. The runner never starts a server for the
+  // listing from the folder's own content (a project `.mcp.json`).
+  listMcpServers?(input: { instanceEnv: Readonly<Record<string, string>>; cwd?: string }): Promise<RunnerMcpServer[]>;
+  // Signs the instance's profile in to one MCP server: the runner opens
+  // the browser and waits for the user. Resolves when the runner is done;
+  // `signal` ends it early (the result is then `cancelled`).
+  loginMcpServer?(input: {
+    instanceEnv: Readonly<Record<string, string>>;
+    name: string;
+    signal: AbortSignal;
+    // The thread's folder, as for listMcpServers: a server the profile
+    // configures for it alone is signed in to there.
+    cwd?: string;
+  }): Promise<RunnerMcpLoginResult>;
 }

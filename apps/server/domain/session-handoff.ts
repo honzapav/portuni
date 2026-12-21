@@ -254,6 +254,11 @@ function isTextPayload(payload: unknown): payload is { text: string } {
   return typeof payload === "object" && payload !== null && typeof (payload as { text?: unknown }).text === "string";
 }
 
+function isCommandOutput(payload: unknown): boolean {
+  const command = (payload as { command?: unknown }).command;
+  return typeof command === "object" && command !== null;
+}
+
 function isFileChangePayload(payload: unknown): payload is { path: string; op: string } {
   const p = payload as { path?: unknown; op?: unknown };
   return typeof p?.path === "string" && typeof p?.op === "string";
@@ -299,7 +304,9 @@ export function buildRunSummaryContent(input: {
   const raw = { interpolation: { escapeValue: false } } as const;
 
   const textMessages = input.events
+    // A slash command's output is the runner's, not the agent's words.
     .filter((e) => (e.kind === "user_message" || e.kind === "assistant_message") && isTextPayload(e.payload))
+    .filter((e) => !(e.kind === "assistant_message" && isCommandOutput(e.payload)))
     .map((e) => ({ user: e.kind === "user_message", text: (e.payload as { text: string }).text }));
 
   const messagesSection =

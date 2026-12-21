@@ -61,9 +61,34 @@ export default interface Resources {
       "submit": "Send"
     },
     "context": {
+      "breakdown": {
+        "buffer": "Autocompact buffer",
+        "deferred": "{{name}} (not loaded)",
+        "elsewhere": "The thread runs on the device {{host}}; its breakdown and plan limits are read there.",
+        "failed": "The running thread did not report its context. These are the last known numbers.",
+        "free": "Free space",
+        "no_run": "The breakdown by category is read from a running thread. These are the last known numbers.",
+        "title": "Context by category",
+        "unsupported": "This runner does not report its context by category."
+      },
       "cache": "Cache",
       "input": "Input",
+      "limits": {
+        "failed": "The plan limits could not be loaded.",
+        "five_hour": "5-hour window",
+        "model": "7 days, {{model}}",
+        "resets": "Resets {{time}}",
+        "seven_day": "7-day window",
+        "seven_day_oauth_apps": "7 days, connected apps",
+        "seven_day_opus": "7 days, Opus",
+        "seven_day_sonnet": "7 days, Sonnet",
+        "title": "Plan limits"
+      },
       "output": "Output",
+      "panel": {
+        "failed": "The details could not be loaded: {{error}}",
+        "loading": "Loading…"
+      },
       "percent": "{{percent}}%",
       "ring_label": "Context window usage",
       "tokens": "{{tokens}} token" | "{{tokens}} tokens",
@@ -144,6 +169,61 @@ export default interface Resources {
     "loader": {
       "title": "Loading"
     },
+    "mcp": {
+      "action": {
+        "cancel_login": "Cancel",
+        "disable": "Turn off",
+        "enable": "Turn on",
+        "login": "Sign in",
+        "reconnect": "Reconnect"
+      },
+      "empty": "The runner loads no MCP servers.",
+      "failed": "The servers could not be loaded: {{error}}",
+      "loading": "Checking the servers…",
+      "login": {
+        "cancelled": "The sign-in to {{server}} was cancelled.",
+        "error": {
+          "failed": "The sign-in to {{server}} failed.",
+          "not_found": "The runner has no MCP server named {{server}}.",
+          "not_interactive": "The runner could not open the sign-in to {{server}}.",
+          "timeout": "The sign-in to {{server}} was not finished in time.",
+          "unsupported": "{{server}} has no sign-in of its own."
+        },
+        "reconnect": {
+          "failed": "The server could not be reconnected. Try Reconnect.",
+          "new_session": "The running thread cannot take the new sign-in over. Continue in a new thread to use it.",
+          "no_run": "The next run of the thread starts with the new sign-in.",
+          "reconnected": "The running thread uses the new sign-in."
+        },
+        "running": "Signing in to {{server}}: finish it in the browser.",
+        "succeeded": "Signed in to {{server}}."
+      },
+      "managed": "Managed by Portuni",
+      "open": "MCP servers",
+      "origin": {
+        "plugin": "Plugin",
+        "portuni": "Portuni",
+        "profile": "Profile"
+      },
+      "refresh": "Check again",
+      "source": {
+        "elsewhere": "The thread runs on the device {{host}}; its MCP servers are managed there.",
+        "failed": "The runner did not report its MCP servers.",
+        "live": "State in the running thread.",
+        "profile": "The thread is not running: state from the runner's profile, checked just now.",
+        "unsupported": "This runner does not report its MCP servers."
+      },
+      "status": {
+        "connected": "Connected",
+        "disabled": "Off",
+        "failed": "Error",
+        "needs_auth": "Needs sign-in",
+        "pending": "Connecting",
+        "unknown": "Not checked"
+      },
+      "title": "MCP servers",
+      "toggle_note": "Turning a server off or on applies to this running thread only."
+    },
     "message": {
       "branch_page": "{{current}} of {{total}}",
       "next_branch": "Next branch",
@@ -174,6 +254,16 @@ export default interface Resources {
     },
     "sample": {
       "message": "Thread with {{runnerName}}."
+    },
+    "slash_menu": {
+      "empty": "No matching command",
+      "group": {
+        "command": "CLI commands",
+        "portuni": "Portuni",
+        "skill": "Skills"
+      },
+      "label": "Commands",
+      "loading": "Loading commands…"
     },
     "streamdown": {
       "close": "Close",
@@ -220,6 +310,10 @@ export default interface Resources {
       }
     },
     "transcript": {
+      "command_failed": "/{{name}} failed",
+      "command_failed_unnamed": "The command failed",
+      "command_output": "Output of /{{name}}",
+      "command_output_unnamed": "Command output",
       "compaction": "Context compacted",
       "interrupted": "Interrupted",
       "question": "Question: <title>{{title}}</title>",
@@ -767,12 +861,18 @@ export default interface Resources {
     "LOGIN_NEEDS_DESKTOP": "Signing in with Google is only available in the desktop app.",
     "LOGIN_UNAVAILABLE": "Sign-in is not available on this server.",
     "MALFORMED_REQUEST_TARGET": "The request address is not valid.",
+    "MCP_ACTION_FAILED": "The runner could not do that with {{server}}. Check again and retry.",
     "MCP_CAPACITY_REACHED": "The server has too many open MCP connections. Try again later.",
     "MCP_HOME_NODE_REQUIRED": "A token without a user must connect with a home node.",
+    "MCP_LOGIN_RUNNING": "A sign-in is already running for this thread.",
     "MCP_RESUME_REFUSED": "This thread cannot be resumed from this connection.",
+    "MCP_RUN_ELSEWHERE": "The thread runs on the device {{host}}; manage its MCP servers there.",
     "MCP_SCOPE_UNAVAILABLE": "The Portuni database is unreachable, so the connection cannot get its scope.",
+    "MCP_SERVER_MANAGED": "Portuni manages the MCP server {{server}}; it cannot be changed here.",
+    "MCP_SERVER_NOT_FOUND": "The runner has no MCP server named {{server}}.",
     "MCP_SESSION_FORBIDDEN": "This MCP connection belongs to another user.",
     "MCP_SESSION_NOT_FOUND": "The MCP connection has ended. Connect again.",
+    "MCP_UNSUPPORTED": "This runner cannot manage its MCP servers.",
     "MOVE_REMOTE_MISMATCH": "The node's files are on the remote “{{remoteName}}”, but the new organization uses “{{targetRemote}}”.",
     "MOVE_SOURCE_IS_ORGANIZATION": "An organization cannot be moved under another organization.",
     "MOVE_TARGET_NOT_ORGANIZATION": "A node can be moved only under an organization.",
@@ -1019,6 +1119,18 @@ export default interface Resources {
       "more_errors": "… and {{count}} more." | "… and {{count}} more.",
       "watcher_errors_nodes": "File watching reports {{count}} error in {{nodes}} nodes." | "File watching reports {{count}} errors in {{nodes}} nodes.",
       "watcher_errors_one_node": "File watching reports {{count}} error in 1 node." | "File watching reports {{count}} errors in 1 node."
+    },
+    "sync_tip": {
+      "hash_local": "here {{hash}}",
+      "hash_remote": "remote {{hash}}",
+      "hash_synced": "synced {{hash}}",
+      "hashes": "Hashes: {{hashes}}",
+      "modified_here": "Last modified on this device: {{at}}",
+      "never_pushed": "Not uploaded to the remote yet",
+      "not_here": "Not on this device",
+      "pushed": "Last uploaded to the remote: {{at}}",
+      "pushed_by": "Last uploaded to the remote: {{at}} by {{name}}",
+      "state": "State: {{state}}"
     },
     "tree": {
       "collapse": "Collapse",

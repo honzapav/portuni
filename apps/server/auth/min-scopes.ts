@@ -244,16 +244,17 @@ export function minScopeForRoute(method: string, pathname: string): GlobalScope 
   // Removes a draft only (#374) -- sessionAccess's "message" tier further
   // scopes this to the draft's own owner inside the handler.
   if (/^\/sessions\/[^/]+$/.test(pathname) && m === "DELETE") return "write";
-  if (/^\/sessions\/[^/]+\/(resume-info|signals|scope)$/.test(pathname) && m === "GET") return "read";
+  if (/^\/sessions\/[^/]+\/(resume-info|signals|scope|context|mcp)$/.test(pathname) && m === "GET") return "read";
   if (/^\/sessions\/[^/]+\/questions\/[^/]+$/.test(pathname) && m === "POST") return "write";
   // The single-session POST verbs, all at the write tier: state, a
   // message, the model/effort override, rename, #645's runner-defaults (a
   // runner-less draft's runner looked up again on the device), interrupt,
   // #378's continue (closes this session and starts a new one on the same
   // node), close and #459's handoff ("Předat", suspends the thread into its
-  // handoff file).
+  // handoff file), and the MCP server panel's acts (reconnect, enable,
+  // disable, sign in).
   if (
-    /^\/sessions\/[^/]+\/(state|messages|model|rename|runner-defaults|interrupt|continue|close|handoff)$/.test(pathname) &&
+    /^\/sessions\/[^/]+\/(state|messages|model|rename|runner-defaults|interrupt|continue|close|handoff|mcp)$/.test(pathname) &&
     m === "POST"
   )
     return "write";
@@ -263,9 +264,10 @@ export function minScopeForRoute(method: string, pathname: string): GlobalScope 
   if (/^\/sessions\/[^/]+\/runs\/[^/]+$/.test(pathname) && m === "PATCH") return "write";
   // --- Runners (adapter registry, provider instances; #319) ---
   if (pathname === "/runners" && m === "GET") return "read";
-  // #376: the model picker's list and its defaults -- MUST be checked before the (unrelated)
-  // /runners/instances rules below since both start with /runners/.
-  if (/^\/runners\/[^/]+\/(models|defaults)$/.test(pathname) && m === "GET") return "read";
+  // #376: the model picker's list, its defaults and the composer's command
+  // menu -- MUST be checked before the (unrelated) /runners/instances rules
+  // below since both start with /runners/.
+  if (/^\/runners\/[^/]+\/(models|defaults|capabilities)$/.test(pathname) && m === "GET") return "read";
   if (pathname === "/runners/instances" && m === "GET") return "read";
   if (pathname === "/runners/instances" && m === "POST") return "write";
   if (/^\/runners\/instances\/[^/]+\/org-default$/.test(pathname) && m === "PUT") return "write";

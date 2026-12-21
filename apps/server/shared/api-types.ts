@@ -13,6 +13,7 @@ import type { NodeType, EdgeRelation } from "./popp.js";
 import type { ModelDescriptionCode } from "./chat-event-codes.js";
 import type { GlobalScope } from "../auth/roles.js";
 import type { ErrorCode, ErrorParams } from "./error-codes.js";
+import type { RunEndReason } from "./session-events.js";
 
 // -- Graph (list) endpoint --------------------------------------------
 
@@ -119,6 +120,11 @@ export type DetailFile = {
   // tree. Null when no local_path could be derived.
   relative_path: string | null;
   mime_type: string | null;
+  // When the file's bytes last reached the remote, and the display name of
+  // who pushed them. Null when never pushed, and always null in a personal
+  // workspace, which has no remote.
+  last_pushed_at: string | null;
+  last_pushed_by_name: string | null;
 };
 
 // A file present on disk in the node mirror but not yet registered in the
@@ -131,6 +137,8 @@ export type UntrackedFile = {
   filename: string;
   local_path: string;
   mime_type: string | null;
+  // ISO time of the on-disk mtime; null when the stat failed.
+  local_modified_at: string | null;
 };
 
 // Response of GET /nodes/:nodeId/file?path=<rel>.
@@ -208,6 +216,9 @@ export type SyncStatusFile = {
   local_path: string | null;
   remote_name: string | null;
   remote_path: string | null;
+  // ISO time of the on-disk copy's mtime on this device; null when the file
+  // is not on this device. Read from the stat the scan already does.
+  local_modified_at: string | null;
 };
 
 // A recent mirror-watcher failure to register/reconcile a file (#202): the
@@ -652,9 +663,8 @@ export type SessionScopeRecord = {
 // device's content.db since #456), defined here (rather than only in
 // apps/server/domain/runner/store.ts, which re-exports them) so the web can
 // type the REST responses without importing server domain code. RunEndReason
-// duplicates domain/runner/types.ts's own union rather than importing it --
-// same "shared has no domain imports" precedent as SessionState above.
-export type RunEndReason = "completed" | "interrupted" | "suspended" | "error" | "limit" | "host_lost";
+// is the canonical event model's own (shared/session-events.ts).
+export type { RunEndReason };
 
 export type SessionRunRow = {
   id: string;
@@ -885,6 +895,143 @@ export type RunnerDefaultsInfo = {
     detail: string | null;
   };
 };
+
+// GET /runners/:runner/capabilities -- what the runner instance offers
+// without running a turn: its slash commands and skills (terminal-bound
+// commands left out), the account it is logged in to and its plan limits.
+// Mirrors domain/runner/types.ts's RunnerCapabilities. A runner that cannot
+// tell answers an empty command list.
+export type RunnerCommandKind = "command" | "skill";
+export type RunnerCommandInfo = {
+  // Without the leading slash.
+  name: string;
+  description: string;
+  argument_hint: string;
+  kind: RunnerCommandKind;
+  // Other names that run the same command (/cost for /usage).
+  aliases?: string[];
+};
+export type RunnerLimitWindowInfo = {
+  // The provider's window id ("five_hour", "seven_day", ...), or "model:<label>"
+  // for a per-model weekly window.
+  id: string;
+  utilization: number | null;
+  resets_at: string | null;
+};
+export type RunnerCapabilitiesInfo = {
+  commands: RunnerCommandInfo[];
+  account: {
+    email: string | null;
+    organization: string | null;
+    subscription_type: string | null;
+    api_provider: string | null;
+  } | null;
+  // null when the limits could not be read; `available: false` when no plan
+  // limits apply to this login (an API key, a cloud provider).
+  limits: { available: boolean; windows: RunnerLimitWindowInfo[] } | null;
+  // When the runner answered (ISO 8601); null for a runner without a probe.
+  probed_at: string | null;
+};
+
+// GET /sessions/:id/context -- the context ring's panel: what the live run's
+// context holds by category (as the runner's /context reports it), the last
+// counters the ring has, and the plan limits of the thread's account.
+// Device-local in both workspaces: the live run and the runner's login are
+// this device's.
+export type RunnerContextCategoryKind = "used" | "free" | "buffer" | "deferred";
+export type RunnerContextCategoryInfo = {
+  // The runner's own label ("System prompt", "Messages", ...); `kind` says
+  // what the row is.
+  name: string;
+  tokens: number;
+  kind: RunnerContextCategoryKind;
+};
+export type RunnerContextBreakdownInfo = {
+  categories: RunnerContextCategoryInfo[];
+  total_tokens: number;
+  max_tokens: number | null;
+  model: string | null;
+};
+// live: read from the live run now. no_run: the thread has no live run on
+// this device. elsewhere: the thread runs on another device (`host`).
+// unsupported: the runner cannot tell. failed: the live run did not answer.
+// skipped: the request asked for the other part only (`?part=`).
+export type SessionContextBreakdownStatus = "live" | "no_run" | "elsewhere" | "unsupported" | "failed" | "skipped";
+// ok: `limits` holds the windows. none: no plan limits apply to this login
+// (an API key, a cloud provider) or the runner has none to report.
+// elsewhere: the thread's account is another device's. failed: they could
+// not be read.
+export type SessionContextLimitsStatus = "ok" | "none" | "elsewhere" | "failed" | "skipped";
+export type SessionContextPart = "breakdown" | "limits";
+export type SessionContextInfo = {
+  session_id: string;
+  breakdown_status: SessionContextBreakdownStatus;
+  breakdown: RunnerContextBreakdownInfo | null;
+  // The last counters the ring shows (the thread record's).
+  used_tokens: number | null;
+  max_tokens: number | null;
+  limits_status: SessionContextLimitsStatus;
+  limits: RunnerLimitWindowInfo[];
+  // The device the thread runs on, when it is not this one.
+  host: string | null;
+};
+
+// GET/POST /sessions/:id/mcp -- the thread's MCP server panel: which
+// servers the thread's runner loads, where each comes from and whether it
+// is connected, plus the device's sign-in to one of them. Device-local in
+// both workspaces: the live run, the runner's profile and its sign-ins are
+// this device's.
+export type SessionMcpOrigin = "portuni" | "profile" | "plugin";
+// unknown: the runner listed the server without checking it (a folder it
+// does not trust, a server waiting for approval).
+export type SessionMcpStatus = "connected" | "failed" | "needs_auth" | "pending" | "disabled" | "unknown";
+export type SessionMcpServerInfo = {
+  // The runner's own name for the server, the one every action names.
+  name: string;
+  origin: SessionMcpOrigin;
+  status: SessionMcpStatus;
+  // The runner's reason when the server failed to connect.
+  error: string | null;
+  // Portuni's own connection, or a connector to this Portuni the run
+  // switches off: no reconnect, no toggle, no sign-in.
+  managed: boolean;
+  // A server the runner can sign in to (HTTP, SSE, a claude.ai connector).
+  can_login: boolean;
+};
+// live: read from the live run now. profile: no live run here; read from
+// the runner's profile (`claude mcp list`, which checks every server).
+// elsewhere: the thread runs on another device (`host`). unsupported: the
+// runner cannot tell. failed: the runner did not answer.
+// skipped: the request asked for the sign-in only (`?part=login`).
+export type SessionMcpSource = "live" | "profile" | "elsewhere" | "unsupported" | "failed" | "skipped";
+export type SessionMcpLoginState = "running" | "succeeded" | "failed" | "cancelled";
+// not_found: the runner knows no server of that name. unsupported: the
+// server has no sign-in of its own. not_interactive: the runner could not
+// open its sign-in. timeout: nobody finished the sign-in in time.
+export type SessionMcpLoginError = "not_found" | "unsupported" | "not_interactive" | "timeout" | "failed";
+// After a sign-in that succeeded: reconnected: the live run uses the new
+// sign-in. new_session: the live run cannot take it over; a new session
+// (Pokračovat v nové session) can. failed: the reconnect failed. no_run:
+// no live run; the next run starts with it.
+export type SessionMcpReconnect = "reconnected" | "new_session" | "failed" | "no_run";
+export type SessionMcpLoginInfo = {
+  server: string;
+  state: SessionMcpLoginState;
+  error: SessionMcpLoginError | null;
+  reconnect: SessionMcpReconnect | null;
+  started_at: string;
+  finished_at: string | null;
+};
+export type SessionMcpInfo = {
+  session_id: string;
+  source: SessionMcpSource;
+  servers: SessionMcpServerInfo[];
+  // The latest sign-in started from this thread on this device, if any.
+  login: SessionMcpLoginInfo | null;
+  // The device the thread runs on, when it is not this one.
+  host: string | null;
+};
+export type SessionMcpAction = "reconnect" | "enable" | "disable" | "login" | "cancel_login";
 
 // GET/POST/PATCH /runners/instances -- provider instances (today's desktop
 // CLI spawn profiles, moved server-side). env values never appear here --

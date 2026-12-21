@@ -122,6 +122,13 @@ export const ERROR_CODES = [
   "UNKNOWN_INSTANCE",
   "NO_PENDING_QUESTION",
   "NO_LIVE_RUN",
+  // The thread's MCP server panel (SessionMcpError)
+  "MCP_SERVER_NOT_FOUND",
+  "MCP_SERVER_MANAGED",
+  "MCP_LOGIN_RUNNING",
+  "MCP_RUN_ELSEWHERE",
+  "MCP_UNSUPPORTED",
+  "MCP_ACTION_FAILED",
   // Předat / Navázat na handoff / resume refusals (SessionHandoffError)
   "HANDOFF_NOT_ALLOWED",
   "HANDOFF_NO_MIRROR",

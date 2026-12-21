@@ -89,9 +89,34 @@
     "submit": "Odeslat"
   },
   "context": {
+    "breakdown": {
+      "buffer": "Rezerva pro automatické zhuštění",
+      "deferred": "{{name}} (nenačteno)",
+      "elsewhere": "Vlákno běží na zařízení {{host}}; jeho rozpad a limity plánu se čtou tam.",
+      "failed": "Běžící vlákno kontext nenahlásilo. Toto jsou poslední známá čísla.",
+      "free": "Volné místo",
+      "no_run": "Rozpad podle kategorií se čte z běžícího vlákna. Toto jsou poslední známá čísla.",
+      "title": "Kontext podle kategorií",
+      "unsupported": "Tento runner rozpad kontextu podle kategorií nehlásí."
+    },
     "cache": "Cache",
     "input": "Vstup",
+    "limits": {
+      "failed": "Limity plánu se nepodařilo načíst.",
+      "five_hour": "Pětihodinové okno",
+      "model": "7 dní, {{model}}",
+      "resets": "Obnoví se {{time}}",
+      "seven_day": "Sedmidenní okno",
+      "seven_day_oauth_apps": "7 dní, připojené aplikace",
+      "seven_day_opus": "7 dní, Opus",
+      "seven_day_sonnet": "7 dní, Sonnet",
+      "title": "Limity plánu"
+    },
     "output": "Výstup",
+    "panel": {
+      "failed": "Podrobnosti se nepodařilo načíst: {{error}}",
+      "loading": "Načítání…"
+    },
     "percent": "{{percent}} %",
     "ring_label": "Využití kontextového okna",
     "tokens_one": "{{tokens}} token",
@@ -175,6 +200,61 @@
   "loader": {
     "title": "Načítání"
   },
+  "mcp": {
+    "action": {
+      "cancel_login": "Zrušit",
+      "disable": "Vypnout",
+      "enable": "Zapnout",
+      "login": "Přihlásit",
+      "reconnect": "Znovu připojit"
+    },
+    "empty": "Runner nenačítá žádné MCP servery.",
+    "failed": "Servery se nepodařilo načíst: {{error}}",
+    "loading": "Kontroluji servery…",
+    "login": {
+      "cancelled": "Přihlášení k {{server}} bylo zrušeno.",
+      "error": {
+        "failed": "Přihlášení k {{server}} selhalo.",
+        "not_found": "Runner nemá MCP server s názvem {{server}}.",
+        "not_interactive": "Runner nedokázal otevřít přihlášení k {{server}}.",
+        "timeout": "Přihlášení k {{server}} nebylo včas dokončeno.",
+        "unsupported": "{{server}} nemá vlastní přihlášení."
+      },
+      "reconnect": {
+        "failed": "Server se nepodařilo znovu připojit. Zkuste Znovu připojit.",
+        "new_session": "Běžící vlákno nové přihlášení nepřevezme. Použijete ho po Pokračovat v nové session.",
+        "no_run": "Další běh vlákna začne s novým přihlášením.",
+        "reconnected": "Běžící vlákno používá nové přihlášení."
+      },
+      "running": "Přihlašování k {{server}}: dokončete ho v prohlížeči.",
+      "succeeded": "Přihlášeno k {{server}}."
+    },
+    "managed": "Spravuje Portuni",
+    "open": "MCP servery",
+    "origin": {
+      "plugin": "Plugin",
+      "portuni": "Portuni",
+      "profile": "Profil"
+    },
+    "refresh": "Zkontrolovat znovu",
+    "source": {
+      "elsewhere": "Vlákno běží na zařízení {{host}}; jeho MCP servery se spravují tam.",
+      "failed": "Runner své MCP servery nenahlásil.",
+      "live": "Stav v běžícím vlákně.",
+      "profile": "Vlákno neběží: stav z profilu runneru, zkontrolovaný právě teď.",
+      "unsupported": "Tento runner své MCP servery nehlásí."
+    },
+    "status": {
+      "connected": "Připojeno",
+      "disabled": "Vypnuto",
+      "failed": "Chyba",
+      "needs_auth": "Potřebuje přihlásit",
+      "pending": "Připojuje se",
+      "unknown": "Nezkontrolováno"
+    },
+    "title": "MCP servery",
+    "toggle_note": "Vypnutí a zapnutí serveru platí jen pro toto běžící vlákno."
+  },
   "message": {
     "branch_page": "{{current}} z {{total}}",
     "next_branch": "Další větev",
@@ -208,6 +288,16 @@
   },
   "sample": {
     "message": "Vlákno s {{runnerName}}."
+  },
+  "slash_menu": {
+    "empty": "Žádný odpovídající příkaz",
+    "group": {
+      "command": "Příkazy CLI",
+      "portuni": "Portuni",
+      "skill": "Skilly"
+    },
+    "label": "Příkazy",
+    "loading": "Načítám příkazy…"
   },
   "streamdown": {
     "close": "Zavřít",
@@ -254,6 +344,10 @@
     }
   },
   "transcript": {
+    "command_failed": "/{{name}} selhal",
+    "command_failed_unnamed": "Příkaz selhal",
+    "command_output": "Výstup /{{name}}",
+    "command_output_unnamed": "Výstup příkazu",
     "compaction": "Komprese kontextu",
     "interrupted": "Přerušeno",
     "question": "Otázka: <title>{{title}}</title>",

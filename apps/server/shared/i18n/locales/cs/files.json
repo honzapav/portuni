@@ -256,6 +256,18 @@
     "watcher_errors_one_node_many": "Sledování souborů hlásí {{count}} chyby u 1 uzlu.",
     "watcher_errors_one_node_other": "Sledování souborů hlásí {{count}} chyb u 1 uzlu."
   },
+  "sync_tip": {
+    "hash_local": "zde {{hash}}",
+    "hash_remote": "remote {{hash}}",
+    "hash_synced": "synchronizováno {{hash}}",
+    "hashes": "Hashe: {{hashes}}",
+    "modified_here": "Poslední úprava na tomto zařízení: {{at}}",
+    "never_pushed": "Zatím nenahráno na remote",
+    "not_here": "Na tomto zařízení není",
+    "pushed": "Poslední nahrání na remote: {{at}}",
+    "pushed_by": "Poslední nahrání na remote: {{at}} ({{name}})",
+    "state": "Stav: {{state}}"
+  },
   "tree": {
     "collapse": "Sbalit",
     "expand": "Rozbalit",

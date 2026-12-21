@@ -74,3 +74,16 @@ export function focusRefetchTargets(input: FocusRefetchInput): { graph: boolean;
   if (input.view === "graph") return { graph: true, nodeId: input.selectedId };
   return { graph: true, nodeId: null };
 }
+
+// The MCP panel follows a sign-in in progress (`?part=login`), which the
+// device answers from its own memory without asking central, so it looks
+// often while it runs. A failed look waits twice as long as the one
+// before, up to the fallback interval, and no look goes out before a 429
+// cooldown ends.
+export const MCP_LOGIN_FOLLOW_MS = 1_500;
+
+export function mcpLoginFollowDelay(input: { failures: number; rateLimitedUntil: number; now: number }): number {
+  const failures = Math.min(Math.max(input.failures, 0), 16);
+  const backoff = Math.min(MCP_LOGIN_FOLLOW_MS * 2 ** failures, FALLBACK_POLL_MS);
+  return Math.max(backoff, input.rateLimitedUntil - input.now);
+}

@@ -69,6 +69,9 @@ import {
   ResumeInfoBatchBody,
   resumeInfoBatch,
   sessionResumeInfoPayload,
+  sessionContextPart,
+  sessionMcpPart,
+  SessionMcpBody,
 } from "./sessions.js";
 import { respondSessionRefusal } from "./session-refusals.js";
 import type { SessionRuntime } from "../domain/runner/session-runtime.js";
@@ -82,12 +85,14 @@ import {
   handleListRunnerInstances,
   handleListRunnerModels,
   handleGetRunnerDefaults,
+  handleGetRunnerCapabilities,
   handleGetLocalHost,
   handleListRunners,
   handleSetRunnerInstanceOrgDefault,
   handleUpdateRunnerInstance,
 } from "./runners.js";
 import { mimeFor, localHashFor, PullDirtyLocalError } from "../domain/sync/engine.js";
+import { syncStatusPayload } from "../domain/sync/status-response.js";
 import { safeMirrorJoin, deriveLocalPath, type Section } from "../domain/sync/remote-path.js";
 import { getMirrorPath } from "../domain/sync/mirror-registry.js";
 import { transcriptHostLabel } from "../domain/runner/hosts.js";
@@ -101,8 +106,6 @@ import type {
   FileVersionResponse,
   NodeMirrorResponse,
   PreviewAssetResponse,
-  SyncStatusResponse,
-  UntrackedFile,
 } from "../shared/api-types.js";
 
 // A handful of device-local functions (readFileContent, writeFileContent,
@@ -329,49 +332,7 @@ export function createAgentRouter(client: CentralClient, opts?: AgentRouterOpts)
           nodeId,
           includeDiscovery: true,
         });
-        const tagged: SyncStatusResponse["files"] = [];
-        const push = (
-          arr: typeof result.clean,
-          cls: SyncStatusResponse["files"][number]["sync_class"],
-        ) => {
-          for (const e of arr) {
-            tagged.push({
-              file_id: e.file_id,
-              sync_class: cls,
-              local_hash: e.local_hash,
-              remote_hash: e.remote_hash,
-              last_synced_hash: e.last_synced_hash,
-              local_path: e.local_path,
-              remote_name: e.remote_name,
-              remote_path: e.remote_path,
-            });
-          }
-        };
-        push(result.clean, "clean");
-        push(result.push_candidates, "push");
-        push(result.pull_candidates, "pull");
-        push(result.conflicts, "conflict");
-        push(result.remote_missing, "remote_missing");
-        push(result.remote_error, "remote_error");
-        push(result.native, "native");
-        push(result.deleted_local, "deleted_local");
-        const untracked: UntrackedFile[] = result.new_local.map((u) => ({
-          relative_path: u.subpath
-            ? `${u.section}/${u.subpath}/${u.filename}`
-            : `${u.section}/${u.filename}`,
-          section: u.section,
-          subpath: u.subpath,
-          filename: u.filename,
-          local_path: u.local_path,
-          mime_type: mimeFor(u.filename),
-        }));
-        const watcherErrors = getWatcherErrors(nodeId);
-        const payload: SyncStatusResponse = {
-          files: tagged,
-          untracked,
-          ...(watcherErrors.length > 0 ? { watcher_errors: watcherErrors } : {}),
-        };
-        respondJson(res, 200, payload);
+        respondJson(res, 200, syncStatusPayload(nodeId, result, result.new_local));
       } catch (err) {
         if (respondCentral404(res, err)) return true;
         respondError(res, `GET /nodes/${nodeId}/sync-status`, err);
@@ -468,6 +429,11 @@ export function createAgentRouter(client: CentralClient, opts?: AgentRouterOpts)
     const runnerDefaultsMatch = pathname.match(/^\/runners\/([^/]+)\/defaults$/);
     if (runnerDefaultsMatch && method === "GET") {
       await handleGetRunnerDefaults(req, res, decodeURIComponent(runnerDefaultsMatch[1]), url);
+      return true;
+    }
+    const runnerCapabilitiesMatch = pathname.match(/^\/runners\/([^/]+)\/capabilities$/);
+    if (runnerCapabilitiesMatch && method === "GET") {
+      await handleGetRunnerCapabilities(req, res, decodeURIComponent(runnerCapabilitiesMatch[1]), url);
       return true;
     }
     if (pathname === "/runners/instances" && method === "GET") {
@@ -794,6 +760,62 @@ export function createAgentRouter(client: CentralClient, opts?: AgentRouterOpts)
         respondJson(res, 200, signals);
       } catch (err) {
         respondError(res, `GET /sessions/${sessionId}/signals`, err);
+      }
+      return true;
+    }
+
+    // The context ring's panel. The record comes from central, so a thread
+    // central does not return to this user is the access rule's 404; a
+    // thread another device drives answers its last counters and names
+    // that device.
+    const sessionContextMatch = pathname.match(/^\/sessions\/([^/]+)\/context$/);
+    if (sessionContextMatch && method === "GET") {
+      const sessionId = decodeURIComponent(sessionContextMatch[1]);
+      try {
+        const context = await sessionRuntime.sessionContext(sessionId, sessionContextPart(url));
+        if (!context) {
+          respondApiError(res, 404, "SESSION_NOT_FOUND", "session not found");
+          return true;
+        }
+        respondJson(res, 200, context);
+      } catch (err) {
+        if (respondCentral404(res, err)) return true;
+        respondError(res, `GET /sessions/${sessionId}/context`, err);
+      }
+      return true;
+    }
+
+    // The thread's MCP server panel. The runner, its profile and its
+    // sign-ins are this device's; the record comes from central, so a
+    // thread central does not return to this user is the access rule's
+    // 404, and a thread another device drives is refused here.
+    const sessionMcpMatch = pathname.match(/^\/sessions\/([^/]+)\/mcp$/);
+    if (sessionMcpMatch && method === "GET") {
+      const sessionId = decodeURIComponent(sessionMcpMatch[1]);
+      try {
+        const info = await sessionRuntime.sessionMcp(sessionId, sessionMcpPart(url));
+        if (!info) {
+          respondApiError(res, 404, "SESSION_NOT_FOUND", "session not found");
+          return true;
+        }
+        respondJson(res, 200, info);
+      } catch (err) {
+        if (respondCentral404(res, err)) return true;
+        respondError(res, `GET /sessions/${sessionId}/mcp`, err);
+      }
+      return true;
+    }
+    if (sessionMcpMatch && method === "POST") {
+      const sessionId = decodeURIComponent(sessionMcpMatch[1]);
+      if (!guardAgentRestWrite(req, res, identity, "sessions")) return true;
+      const body = await parseJsonBody(req, res, SessionMcpBody);
+      if (!body) return true;
+      try {
+        respondJson(res, 200, await sessionRuntime.sessionMcpAction(sessionId, body.action, body.server));
+      } catch (err) {
+        if (respondCentral404(res, err)) return true;
+        if (respondSessionRefusal(res, err)) return true;
+        respondError(res, `POST /sessions/${sessionId}/mcp`, err);
       }
       return true;
     }
@@ -1330,11 +1352,12 @@ export function createAgentRouter(client: CentralClient, opts?: AgentRouterOpts)
         try {
           const filename = relPath.split("/").pop() ?? relPath;
           const mime = mimeFor(filename);
-          const raw = await client.getFileRaw(nodeId, relPath);
           if (url.searchParams.get("version_only") === "1") {
-            respondJson(res, 200, { version: raw.version } satisfies FileVersionResponse);
+            const { version } = await client.downloadFile(nodeId, relPath, null);
+            respondJson(res, 200, { version } satisfies FileVersionResponse);
             return true;
           }
+          const raw = await client.getFileRaw(nodeId, relPath);
           if (isShowtimePath(relPath)) {
             let entry: Buffer | null = null;
             try {

@@ -374,7 +374,7 @@ function deriveAgentSessionType(identity: RequestIdentity): SessionType {
 }
 
 // Raw-byte fetch for readNodeFileOrPath's no-local-mirror branch, backed by
-// CentralClient's REST endpoint (GET /nodes/:id/file?encoding=base64) rather
+// CentralClient's REST endpoint (GET /nodes/:id/file?encoding=raw) rather
 // than a graph db -- this front door has none. Maps the same
 // FileContentErrorCode central's REST layer surfaces onto the RemoteRawFetch
 // error shape.

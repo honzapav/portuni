@@ -16,12 +16,14 @@
 //   - no remote folder scaffold on mirror create; folders materialize when
 //     the first file is pushed (adapter.put resolves parents server-side).
 
-import { mkdir, readFile, writeFile, stat as fsStat, readdir, copyFile } from "node:fs/promises";
+import { mkdir, readFile, stat as fsStat, readdir, copyFile, rename, rm, chmod } from "node:fs/promises";
 import { dirname, join, basename } from "node:path";
 import { homedir } from "node:os";
 import type { CentralClient } from "./client.js";
 import { CentralHttpError } from "./client.js";
 import {
+  diskModifiedAt,
+  localFileFacts,
   localHashFor,
   cleanupDeletedRemote,
   indexEntriesByLocalPath,
@@ -60,8 +62,14 @@ import {
 } from "../remote-path.js";
 import { loadMirrorIgnore, type MirrorIgnore } from "../mirror-ignore.js";
 import { withPathLock } from "../path-lock.js";
+import {
+  downloadTempPath,
+  releaseDownloadTempPath,
+  sweepMirrorDownloadTempsOnce,
+  sweepStaleDownloadTemps,
+} from "./download-temp.js";
 import { mapWithConcurrency } from "../concurrency.js";
-import { md5Buffer, sha256Buffer, sha256File, statForCache } from "../hash.js";
+import { md5Buffer, md5File, sha256Buffer, sha256File, statForCache } from "../hash.js";
 import type { NodeSyncInfo, SyncInfoFile } from "../sync-remote-api.js";
 import type { RemoteSweepResult } from "../remote-sweep.js";
 import type {
@@ -231,9 +239,17 @@ async function classifyRecord(
     class: "clean",
   };
 
-  if (rec.is_native_format) return { bucket: "native", entry: { ...base, class: "native" } };
+  if (rec.is_native_format) {
+    return {
+      bucket: "native",
+      entry: { ...base, class: "native", local_modified_at: await diskModifiedAt(localPath) },
+    };
+  }
   if (!ctx.si.remote_name || !rec.remote_path) {
-    return { bucket: "remote_error", entry: { ...base, class: "remote_error" } };
+    return {
+      bucket: "remote_error",
+      entry: { ...base, class: "remote_error", local_modified_at: await diskModifiedAt(localPath) },
+    };
   }
 
   const state = await getFileState(rec.id);
@@ -261,8 +277,10 @@ async function classifyRecord(
   // One read. The local hash is always stat-guarded (localHashFor rehashes
   // only when mtime/size moved), so there is no cheap-vs-correct choice to
   // make here -- see the note on the removal of the `fast` parameter.
-  const localHash = localPath ? await localHashFor(localPath, rec.id, remoteHash) : null;
+  const facts = localPath ? await localFileFacts(localPath, rec.id, remoteHash) : null;
+  const localHash = facts?.hash ?? null;
   base.local_hash = localHash;
+  base.local_modified_at = facts?.modifiedAt ?? null;
   base.remote_hash = remoteHash;
 
   const remoteExists = treatAsExisting(knowledge);
@@ -465,6 +483,7 @@ async function walkUntracked(
       // instead of reading every loose file on each UI poll.
       try {
         const hash = withHash ? await sha256File(p) : "";
+        const st = await statForCache(p);
         out.push({
           node_id: ctx.si.node.id,
           local_path: p,
@@ -472,6 +491,7 @@ async function walkUntracked(
           subpath: sub.subpath,
           filename: sub.filename,
           hash,
+          local_modified_at: new Date(st.mtime).toISOString(),
         });
       } catch {
         /* unreadable -- skip, matching walkMirror's behavior */
@@ -545,7 +565,7 @@ async function remoteForExists(
   if (reported && (reported.length === 32 || reported.length === 64)) {
     return { version: sha256Buffer(localBytes), canonicalHash: reported };
   }
-  const cur = await client.getFileRaw(nodeId, relPath);
+  const cur = await client.downloadFile(nodeId, relPath, null);
   return { version: cur.version, canonicalHash: cur.canonicalHash };
 }
 
@@ -911,52 +931,64 @@ export async function pullFileCentral(
   const relPath = relPathFor(ctx.mirrorRoot, localPath);
   if (!relPath) throw new Error(`derived path left the mirror sections: ${localPath}`);
 
-  const cur = await client.getFileRaw(a.nodeId, relPath);
-  // The download itself is proof the remote object exists; a record central
-  // has no hash for must stop reading as remote_missing after this.
-  await rememberRemoteHash(a.entry.file_id, cur.canonicalHash);
+  // The bytes stream into a temp file beside the target and replace it in
+  // one rename, so a file up to central's limit never sits in memory and a
+  // half-finished download never shows as the file. The name starts with a
+  // dot, which the mirror ignore rules (and so the watcher) skip. Temp
+  // files a killed process left in this directory go first.
+  await mkdir(dirname(localPath), { recursive: true });
+  await sweepStaleDownloadTemps(dirname(localPath));
+  const tmpPath = downloadTempPath(dirname(localPath));
+  try {
+    const cur = await client.downloadFile(a.nodeId, relPath, tmpPath);
+    // The download itself is proof the remote object exists; a record central
+    // has no hash for must stop reading as remote_missing after this.
+    await rememberRemoteHash(a.entry.file_id, cur.canonicalHash);
 
-  // The dirty-local check and the overwrite it gates must be atomic against
-  // any other mutation of this same local path (#277 finding 4/8's shared
-  // coordinator) -- a push, a background push (#266), or another pull.
-  await withPathLock(localPath, async () => {
-    // Dirty-local guard (same contract as engine.pullFile): overwriting is only
-    // safe when the local copy matches this device's synced baseline or already
-    // equals the incoming bytes.
-    const exists = await fsStat(localPath).then(
-      () => true,
-      () => false,
-    );
-    if (!a.force && exists) {
-      const state = await getFileState(a.entry.file_id);
-      const baseline = state?.last_synced_hash ?? null;
-      const local = await readFile(localPath);
-      const localCur =
-        cur.canonicalHash.length === 32 ? md5Buffer(local) : sha256Buffer(local);
-      const dirty =
-        localCur !== cur.canonicalHash && (baseline === null || localCur !== baseline);
-      if (dirty) {
-        throw new PullDirtyLocalError(
-          `File ${a.entry.file_id} has local changes that were never pushed from this device (${localPath}). Sync them first, or force the pull.`,
-        );
+    // The dirty-local check and the overwrite it gates must be atomic against
+    // any other mutation of this same local path (#277 finding 4/8's shared
+    // coordinator) -- a push, a background push (#266), or another pull.
+    await withPathLock(localPath, async () => {
+      // Dirty-local guard (same contract as engine.pullFile): overwriting is only
+      // safe when the local copy matches this device's synced baseline or already
+      // equals the incoming bytes.
+      const existing = await fsStat(localPath).catch(() => null);
+      if (!a.force && existing) {
+        const state = await getFileState(a.entry.file_id);
+        const baseline = state?.last_synced_hash ?? null;
+        const localCur =
+          cur.canonicalHash.length === 32 ? await md5File(localPath) : await sha256File(localPath);
+        const dirty =
+          localCur !== cur.canonicalHash && (baseline === null || localCur !== baseline);
+        if (dirty) {
+          throw new PullDirtyLocalError(
+            `File ${a.entry.file_id} has local changes that were never pushed from this device (${localPath}). Sync them first, or force the pull.`,
+          );
+        }
       }
-    }
 
-    await mkdir(dirname(localPath), { recursive: true });
-    await writeFile(localPath, cur.bytes);
-    const fsInfo = await statForCache(localPath);
-    await upsertFileState({
-      file_id: a.entry.file_id,
-      last_synced_hash: cur.canonicalHash,
-      last_synced_at: new Date().toISOString(),
-      cached_local_hash: cur.canonicalHash,
-      cached_mtime: fsInfo.mtime,
-      cached_size: fsInfo.size,
-      cached_ino: fsInfo.ino,
-      cached_dev: fsInfo.dev,
+      // The rename replaces the file, so the copy's permissions (an
+      // executable bit) are carried over by hand; writing in place kept them.
+      if (existing) await chmod(tmpPath, existing.mode & 0o7777);
+      await mkdir(dirname(localPath), { recursive: true });
+      await rename(tmpPath, localPath);
+      const fsInfo = await statForCache(localPath);
+      await upsertFileState({
+        file_id: a.entry.file_id,
+        last_synced_hash: cur.canonicalHash,
+        last_synced_at: new Date().toISOString(),
+        cached_local_hash: cur.canonicalHash,
+        cached_mtime: fsInfo.mtime,
+        cached_size: fsInfo.size,
+        cached_ino: fsInfo.ino,
+        cached_dev: fsInfo.dev,
+      });
     });
-  });
-  return { file_id: a.entry.file_id, local_path: localPath, hash: cur.canonicalHash };
+    return { file_id: a.entry.file_id, local_path: localPath, hash: cur.canonicalHash };
+  } finally {
+    await rm(tmpPath, { force: true });
+    releaseDownloadTempPath(tmpPath);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1213,7 +1245,7 @@ async function tryApplyDiskMoveCentral(
 // the question that would settle it.
 //
 // The question is settled by fetching the bytes: central exposes no
-// hash-only stat for the sync agent, so `getFileRaw` is the cheapest truthful
+// hash-only stat for the sync agent, so a hash-only `downloadFile` is the cheapest truthful
 // probe available. That is a real download, so the pass is bounded per run
 // (UNKNOWN_RESOLVE_LIMIT) and naturally self-extinguishing -- a resolved
 // record never comes back, and a healthy node has none at all. A cheap
@@ -1254,7 +1286,7 @@ export async function resolveUnknownRemotes(
     const relPath = relPathFor(ctx.mirrorRoot as string, localPath);
     if (!relPath) return;
     try {
-      const cur = await client.getFileRaw(ctx.si.node.id, relPath);
+      const cur = await client.downloadFile(ctx.si.node.id, relPath, null);
       await rememberRemoteHash(rec.id, cur.canonicalHash);
     } catch (e) {
       if (e instanceof CentralHttpError && e.status === 404) return; // genuinely absent
@@ -1313,6 +1345,8 @@ export async function syncRunCentral(
   // reuse it too, and pushes/adopts run through a bounded worker pool
   // instead of a strictly sequential per-file chain.
   const ctx = await loadNodeContext(client, a.userId, a.nodeId);
+  // Download temp files a killed pull left anywhere in the mirror.
+  if (ctx.mirrorRoot) await sweepMirrorDownloadTempsOnce(ctx.mirrorRoot);
   // Reconcile before reading. This is the step that used to hide behind
   // `fast: false`: a scan is a READ of what we know, and re-deriving what we
   // do not know is a separate job with its own cost and its own failure

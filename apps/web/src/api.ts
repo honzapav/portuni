@@ -24,6 +24,10 @@ import type {
   SessionState,
   SessionSummary,
   SessionResumeInfo,
+  SessionContextInfo,
+  SessionContextPart,
+  SessionMcpAction,
+  SessionMcpInfo,
   SessionRunRow,
   OverviewPayload,
 } from "./types";
@@ -332,6 +336,15 @@ export function refreshDraftRunner(
   });
 }
 
+// GET /sessions/:id/context -- the context ring's panel, one request each
+// time it opens: the live run's context by category, the last counters and
+// the account's plan limits, read on the device without a model turn.
+// `part` reads one half alone: the limits may need a probe of the runner
+// that takes seconds, the breakdown answers at once.
+export function fetchSessionContext(sessionId: string, part: SessionContextPart): Promise<SessionContextInfo> {
+  return jsonRequest<SessionContextInfo>("GET", `/sessions/${encodeURIComponent(sessionId)}/context?part=${part}`);
+}
+
 // POST /sessions/resume-info -- the Relace tab's one request for every
 // suspended row it has no fresh answer for (client traffic contract, rule
 // 6); unknown and foreign ids are left out of the answer.
@@ -445,6 +458,25 @@ export function deletePersistentSession(id: string): Promise<void> {
 export function deleteDraftSession(id: string): void {
   sessionStore?.remove(id);
   void deletePersistentSession(id).catch(() => undefined);
+}
+
+// GET /sessions/:id/mcp -- the thread's MCP server panel, read when it
+// opens and on "Check again". Without a live run the device's runner
+// checks every server by connecting to it, so this is never polled;
+// `part: "login"` reads only the sign-in in progress and asks the runner
+// nothing.
+export function fetchSessionMcp(sessionId: string, part?: "login"): Promise<SessionMcpInfo> {
+  const query = part ? `?part=${part}` : "";
+  return jsonRequest<SessionMcpInfo>("GET", `/sessions/${encodeURIComponent(sessionId)}/mcp${query}`);
+}
+
+// POST /sessions/:id/mcp -- one act on one of the thread's MCP servers;
+// answers the panel as it is after the act.
+export function postSessionMcp(sessionId: string, action: SessionMcpAction, server?: string): Promise<SessionMcpInfo> {
+  return jsonRequest<SessionMcpInfo>("POST", `/sessions/${encodeURIComponent(sessionId)}/mcp`, {
+    action,
+    ...(server !== undefined ? { server } : {}),
+  });
 }
 
 // POST /sessions/:id/continue (#378) -- closes this session (its summary

@@ -692,6 +692,167 @@ human verification.
   answered carries the provider's own `description` and no code).
   `GET /runners/:runner/models?instance=` calls it with the instance's env.
   `FakeRunnerAdapter.models()` returns its constructor's `models` option.
+- **`capabilities()` reads commands without a model turn.** `GET
+  /runners/:runner/capabilities?instance=` (device-local, `read`; in
+  `router.ts`, `agent-router.ts`, `device-local-routes.json` and
+  `min-scopes.ts`) answers `{ commands, account, limits, probed_at }` for
+  the composer's / menu (`RunnerCapabilitiesInfo`, `shared/api-types.ts`).
+  A runner without the method answers an empty list with `probed_at:
+  null`. The Claude adapter's probe is one `query()` with the instance's
+  env plus `ENABLE_CLAUDEAI_MCP_SERVERS=false`, `settingSources: ["user"]`
+  (the user's own commands and skills), `settings: { disableAllHooks:
+  true }`, `mcpServers: {}`, `strictMcpConfig`, `allowedTools: []` and
+  `persistSession: false`. It asks `initializationResult()` (commands with
+  description and argument hint, account), then sends the local `/clear`:
+  the CLI runs it with no model call (CLI 2.1.281: `num_turns: 0`,
+  `duration_api_ms: 0`), and that turn's `system/init` frame is the only
+  place that says which commands are skills (`skills`) and which are bound
+  to the terminal (`terminal_slash_commands`, left out of the menu;
+  without the frame or the field the known set in
+  `claude-capabilities.ts` stands in). A command's `aliases` ride along.
+  Plan limits come from `usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET`
+  behind its own `try`, so a failure leaves `limits: null` and the
+  commands stand. Answers are kept per account (`CLAUDE_CONFIG_DIR`) for
+  10 minutes; a stale one is served at once while a new probe runs, a
+  failed probe answers an empty list and is retried on the next read.
+  Commands of a mirror's own `.claude/commands` are not in the list (the
+  probe runs in `$HOME`).
+- **`contextUsage()` reads the live run's context without a model turn.**
+  `GET /sessions/:id/context` (device-local, `read`; in `router.ts`,
+  `agent-router.ts`, `device-local-routes.json` and `min-scopes.ts`)
+  answers `SessionContextInfo` (`shared/api-types.ts`) for the context
+  ring's panel through `SessionRuntime.sessionContext`: the live run's
+  `RunHandle.contextUsage()` (Claude: `Query.getContextUsage({ detail:
+  "summary" })`, a control request beside the turn that answers from the
+  last response's usage and local estimates; `full` would spend a
+  token-count API call per category), the record's last
+  `context_used_tokens` / `context_max_tokens`, and the plan limits from the
+  thread's instance's `capabilities()` (cached as above). The two reads run
+  side by side and fail apart: `breakdown_status` is `live`, `no_run`,
+  `unsupported` (a handle without the method), `failed` (the run did not
+  answer within the probe timeout) or `elsewhere`; `limits_status` is
+  `ok`, `none` (no plan limits apply to the login, or the runner has no
+  probe), `failed` or `elsewhere`. A thread with no live run here whose
+  record names another host is `elsewhere` for both, with `host` its
+  label: neither its run nor its login is on this device. The read appends
+  no event, touches no idle clock and writes nothing to the record.
+  Categories keep the CLI's own names and its `kind` (`used`, `free`,
+  `buffer`, `deferred`); empty rows are left out
+  (`claude-capabilities.ts` `contextBreakdown`). `FakeRunnerAdapter` takes
+  `contextUsage` and `capabilities` options (an `Error` is thrown).
+- **The thread's MCP server panel reads and acts on the device.**
+  `GET /sessions/:id/mcp` (`read`) and `POST /sessions/:id/mcp` (`write`,
+  owner-only at the `message` tier) are device-local in both workspaces,
+  in `router.ts`, `agent-router.ts`, `device-local-routes.json` and
+  `min-scopes.ts`: the live run, the runner profile and its sign-ins are
+  the device's, and central is asked only for the record (owner and host).
+  `SessionRuntime.sessionMcp` answers `SessionMcpInfo`
+  (`shared/api-types.ts`): with a live run, `RunHandle.mcpServers()`
+  (Claude: `Query.mcpServerStatus()`; the run's state wins over the
+  profile's, which has disagreed about `needs-auth` before); without one,
+  `RunnerAdapter.listMcpServers()` (Claude: `claude mcp list` with the
+  instance's env, which connects to every server, so the web reads it when
+  the panel opens and on "Check again", never on a timer); a thread whose
+  last run is on another host is `elsewhere` and every act on it is
+  refused with `MCP_RUN_ELSEWHERE`. Each row has its origin (`portuni`,
+  `profile`, `plugin`), status and `managed`: Portuni's own `portuni`
+  server and the inherited claude.ai connectors to this Portuni the
+  adapter switches off at init can be neither reconnected, toggled nor
+  signed in to (`MCP_SERVER_MANAGED`, and the Claude handle refuses them
+  itself). `reconnect`, `enable` and `disable` need a live run
+  (`NO_LIVE_RUN`) and apply to that run only (`Query.reconnectMcpServer`,
+  `Query.toggleMcpServer`). The CLI's toggle is not run-only by itself: it
+  writes the switch into the profile's `.claude.json` (`CLAUDE_CONFIG_DIR`,
+  or `~/.claude.json`) under `projects[<key>].disabledMcpServers`, where
+  the key is the CLI's choice of folder (the real path, or the git root,
+  a worktree's main repo), so later runs there and a terminal `claude`
+  would start with the server off. `claude-mcp-profile.ts`'s ledger takes
+  it back: before a switch the Claude handle takes a hold, which
+  snapshots in which folder entries each candidate file (`.config.json`,
+  which the CLI prefers while it exists, and `.claude.json`; a relative
+  `CLAUDE_CONFIG_DIR` resolved against the run's cwd, as the CLI does) has
+  the server off. After the switch, `settle` looks at once and then for up
+  to 5 s and writes the snapshot back as soon as the CLI's write lands; the
+  running process keeps its switch in memory, and the CLI merges later
+  writes into a fresh read, so other runs starting meanwhile see the
+  profile as it was. A snapshot is per file and server and shared by every
+  run of the process; when the last run holding it ends it is written
+  back again (the backstop for a late write). Every write back touches
+  only that server's name in every folder entry, goes to the file a
+  symlink points at, under the CLI's own lock (`<file>.lock`, a directory;
+  stale after 10 s), beside the file and renamed over it. All ledger
+  operations run in one queue. The ledger is kept in
+  `claude-mcp-toggles.json` in the runner data dir, so a process that
+  quits or dies with runs live leaves it, and the adapter writes it back
+  when it is created. A profile file that cannot be read or parsed refuses
+  the switch (`MCP_ACTION_FAILED`). Not covered: a terminal change of the
+  same server made while a thread holds it is undone with it, and two
+  Portuni processes on one profile keep a ledger each.
+  The SDK applies an enable or a reconnect and then rejects when the
+  server does not come up connected ("Server status: needs-auth",
+  "ECONNREFUSED: …"), so a rejection is judged by the
+  server's state after it (`mcp-actions.ts` `mcpActionApplied`): an enable
+  that left the server on, a disable that left it off, a reconnect that
+  moved its state answer the fresh list. Only a refusal that changed
+  nothing, or no answer in time with nothing changed, is
+  `MCP_ACTION_FAILED`, never a 500. A Portuni connector is
+  recognised by its URL as well as by the init-time switch-off, so it stays
+  managed when that switch-off did not land. `claude mcp list` runs in
+  the home directory like `detect()`, never in the thread's folder: there
+  the CLI would also start the folder's `.mcp.json` servers the user
+  approved, which are the folder's content and which the runs (setting
+  sources `user`) do not load. The servers the profile configures for the
+  thread's folder alone (`projects[<folder>].mcpServers`, the folder being
+  its mirror on this device, by path or real path) are added from the
+  profile file without starting them, as `unknown` or `disabled`
+  (`claude-mcp.ts` `folderMcpServers`). `claude mcp login` runs in the
+  thread's folder only for such a folder server, otherwise in the home
+  directory, so a name never resolves to a `.mcp.json` entry. Where the
+  CLI does not trust its folder, it starts no stdio server and the row is
+  `unknown` ("Not checked"). `login` starts
+  `RunnerAdapter.loginMcpServer` in the background and answers at once;
+  `?part=login` for a sign-in this device started is answered from the
+  job in memory, without reading the record, the runner or central
+  (starting it read the record, which is the access check);
+  `cancel_login` aborts it. A name must be one
+  the runner lists (the live run's, or the thread's last profile listing).
+  The Claude adapter runs `claude mcp login <name>` with the instance's env
+  in a pseudo-terminal from `script(1)`: without a terminal the CLI never
+  listens for the browser's OAuth callback and fails ("isn't an
+  interactive terminal"). macOS `script` takes the name as argv; the
+  util-linux one only takes a `/bin/sh` command string, so the name and
+  the executable go in `PORTUNI_MCP_SERVER` / `PORTUNI_CLAUDE_BIN`, which
+  that string only quotes. stdin stays open (at EOF the CLI gives up), the
+  job times out after 10 minutes, and its output (the authorization URL)
+  is read for the outcome in `claude-mcp.ts` `mcpLoginOutcome` and never
+  logged, kept or written to the transcript. A sign-in that succeeded
+  reconnects the server on the live run; a server still `needs_auth`
+  afterwards (read off the run whether the reconnect resolved or rejected,
+  `reconnectOutcome`), or a claude.ai connector (whose sign-in finishes on
+  claude.ai for "the next time you start Claude Code"), is `new_session`,
+  and the panel offers Pokračovat v nové session. No act appends an event
+  or touches the record. `claude mcp list` has no machine-readable output;
+  `parseClaudeMcpList` reads its status phrases and leaves anything else
+  `unknown`. `FakeRunnerAdapter` takes `mcpServers`,
+  `reconnectKeepsNeedsAuth`, `connectsAs` (the state an enabled or
+  reconnected server comes up in; like the SDK, anything but `connected`
+  is applied and then rejected), `profileMcpServers` and `login`.
+- **A slash command's output is no reply.** The CLI answers `/context`,
+  `/usage`, `/compact` (and a notice for a command that failed or did not
+  run) with an `assistant` frame it writes itself: `model: "<synthetic>"`,
+  no `error`, and on CLI 2.1.281 `local_command_source`,
+  `local_command_run: { command, args }` and, when it did not succeed,
+  `local_command_outcome.kind` (`failed`, `unknown`,
+  `unavailable_headless`, `restart_required`); none of them is in the
+  SDK's types. The adapter emits that text as `assistant_message` with
+  `payload.command: { name, args?, failed? }` (`failed` for any outcome;
+  the name from `local_command_run`, else from the latest message when it
+  was a slash command, else empty). A CLI without those fields: a
+  synthetic frame without `error` counts when the latest message sent was
+  a slash command. Every other synthetic frame stays dropped (#500).
+  `capEventPayload` keeps the field; the handoff summary leaves command
+  output out of the agent's messages. Rows stored before the field render
+  as replies, unchanged.
 - **`defaults()` may start one probe.** `GET /runners/:runner/defaults
   ?instance=&model=` (device-local, `read`) answers what a thread without
   its own model or effort runs on, each value with its `source` and

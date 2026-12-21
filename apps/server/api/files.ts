@@ -2,13 +2,17 @@
 //   GET    /nodes/:nodeId/file?path=<rel>        -> read content (a .showtime
 //                                                   bundle reads as its bundled preview.html;
 //                                                   &as=preview-asset reads a stylesheet,
-//                                                   font or image as base64)
+//                                                   font or image as base64;
+//                                                   &encoding=raw streams the bytes
+//                                                   to the sync agent)
 //   PUT    /nodes/:nodeId/file?path=<rel>        -> save (local-only, conflict-checked)
 //   POST   /nodes/:nodeId/files                  -> create (registers + pushes)
 //   POST   /nodes/:nodeId/files/:fileId/rename   -> rename (tracked)
 //   DELETE /nodes/:nodeId/files/:fileId          -> delete (two-phase via deleteFile)
 
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { z } from "zod";
 import { getDb, type DbClient } from "../infra/db.js";
 import {
@@ -31,6 +35,7 @@ import {
   readFileContentRemote,
   writeFileContentRemote,
   readFileBytesRemote,
+  readFileStreamRemote,
   writeFileBytesRemote,
   createFileRemote,
   renameFileRemote,
@@ -54,6 +59,7 @@ const FILE_BODY_MAX_BYTES = Number(
   process.env.PORTUNI_MAX_FILE_BODY_BYTES ?? 160 * 1024 * 1024,
 );
 import { getMirrorPath } from "../domain/sync/mirror-registry.js";
+import { RAW_FILE_HEADERS } from "../domain/sync/raw-file-headers.js";
 import { FileTooLargeError, maxFileBytes } from "../domain/sync/file-size-limit.js";
 import { NodeNotFoundError } from "../domain/sync/node-info.js";
 import { renameFile, deleteFile, moveFile } from "../domain/sync/engine-mutations.js";
@@ -165,6 +171,14 @@ export async function handleGetFileContent(
       });
       return;
     }
+    // The sync agent's download: the bytes as the body, passed through from
+    // the remote as they arrive, so a file up to PORTUNI_MAX_FILE_BYTES never
+    // sits whole in this process (nor as a base64 string, which V8 cannot
+    // build past about 512 MB). Remote-only, like the base64 read.
+    if (url.searchParams.get("encoding") === "raw") {
+      await sendRawFile(res, db, nodeId, relPath);
+      return;
+    }
     const readArgs = { userId: identity.userId, nodeId, relPath };
     // The open-file poll asks for the version only (client traffic
     // contract, rule 5): the hash, no content on the wire.
@@ -212,6 +226,27 @@ export async function handleGetFileContent(
   } catch (err) {
     if (handleFileContentError(res, err)) return;
     respondError(res, `GET /nodes/${nodeId}/file`, err);
+  }
+}
+
+// A failure after the first byte cannot become an error answer any more:
+// the connection is cut instead, which the agent sees as a short body and
+// never writes into the mirror.
+async function sendRawFile(res: ServerResponse, db: DbClient, nodeId: string, relPath: string): Promise<void> {
+  const r = await readFileStreamRemote(db, { nodeId, relPath });
+  const headers: Record<string, string> = {
+    "content-type": "application/octet-stream",
+    "cache-control": "no-store",
+    [RAW_FILE_HEADERS.hashAlgo]: r.hash_algo,
+  };
+  if (r.canonical_hash) headers[RAW_FILE_HEADERS.canonicalHash] = r.canonical_hash;
+  if (r.size !== null) headers["content-length"] = String(r.size);
+  res.writeHead(200, headers);
+  try {
+    await pipeline(Readable.from(r.body, { objectMode: false }), res);
+  } catch (err) {
+    respondError(res, `GET /nodes/${nodeId}/file?encoding=raw`, err);
+    res.destroy();
   }
 }
 

@@ -153,6 +153,36 @@ button. The label is `chat` `context.percent` ("79%", "79 %" in Czech);
 with `max` null it is a bare count, a plural key ("12.3 k tokens"). The
 ring is AI Elements' `context` with the `ai`/`tokenlens` cost estimate
 stripped (`ContextTrigger` shows the `label` prop; `maxTokens` may be null).
+Hovering the ring keeps that preview; a click opens the panel
+(`ContextPanel.tsx`, a `Popover` around `ContextTriggerButton`; the hover
+card is closed while the panel is open). The panel sends one
+`GET /sessions/:id/context` each time it opens and nothing while closed,
+and renders `contextPanelView(info, locale, t)` (`lib/context-panel.ts`):
+under the ring's own header line (the last known numbers, so a failed
+request still shows them) the categories of a live run -- the runner's
+names, the catalog's for free space, the compaction buffer and a deferred
+row -- or a note saying why there are none (no live run, another device,
+a runner that cannot tell, no answer); then the plan's windows (percent,
+bar, reset time), hidden entirely when no plan limits apply and replaced
+by one line when they could not be loaded.
+
+Beside the ring, running and suspended threads have a plug icon that opens
+the MCP server panel (`McpPanel.tsx`, a `Popover`). It sends one
+`GET /sessions/:id/mcp` each time it opens and on "Check again", never on a
+timer (without a live run the device's runner connects to every server to
+answer), and renders `mcpPanelView` / `mcpLoginView`
+(`lib/mcp-panel.ts`): a note on where the state comes from (the running
+thread, the runner profile, another device), then each server with its
+origin and status. Portuni's own servers show "Managed by Portuni" and no
+buttons; every other server has Reconnect and Turn off/on while the thread
+runs here, and Sign in where the runner can sign in to it (also on a
+suspended thread). A sign-in in progress hides the other Sign in buttons,
+shows Cancel and is followed with `?part=login` every 1.5 s (the device
+answers from memory, asking neither the runner nor central) until it ends;
+a failed look doubles the wait up to 60 s and none goes out during a 429
+cooldown (`poll-policy.ts` `mcpLoginFollowDelay`). The list is then read
+once more. A server that is off offers Turn on but no Reconnect. A sign-in
+the running process could not take over offers Pokračovat v nové session.
 
 Host (#428): both surfaces render `hostDisplayName(session)`
 (`lib/session-views.ts`) -- `host_label` when the server resolved one,
@@ -544,7 +574,9 @@ which also deduplicates a replay against a frame that raced it.
   payloads.
 - **Rows, not events.** `deriveTranscriptRows(events, liveRunId)`
   (`lib/session-chat.ts`) turns the seq-ordered log into `TranscriptRow`s:
-  `prompt` and `answer` render at full weight (`Message`); every
+  `prompt` and `answer` render at full weight (`Message`); an
+  `assistant_message` with `command` is a `command_output` row instead
+  (see "The / menu"); every
   `reasoning`, `tool_call` and `file_change` between two answers of one run
   folds into one `activity` row; `question`, `compaction` (`Checkpoint`),
   `handoff` ("Summary saved") and `error` keep a small marker; a
@@ -571,11 +603,19 @@ which also deduplicates a replay against a frame that raced it.
   title, the danger colour with the failed count when a call failed. The
   verb table (`TOOL_VERBS`) covers Claude's tool names; anything else shows
   as "N × <tool>". Expanded, one `ChainOfThoughtStep` per item with the
-  `Tool` card inside; a historical group starts collapsed; the live run's
-  trailing group (`live: true`) starts open on the tool that is running.
-  The header toggles both, per mount (`activityGroupView`): the first
-  click on a live group collapses it, the next expands it to every call,
-  and a click always wins over `live`. `live` needs a turn in flight (`turnInFlight`), not just the
+  `Tool` card inside. Open or closed is the **thread's**, not the
+  group's: `SessionChat` holds one value per thread and a click on any
+  group's header sets it for every group, the ones a later turn or the
+  live run adds included; nothing opens or closes on its own. Until the
+  first click the thread is closed, the live run's trailing group
+  (`live: true`) too, which still shows its shimmering summary header.
+  The value is stored only once clicked, under the workspace-scoped key
+  `chatActivityOpen` (`loadActivityOpen`/`saveActivityOpen` in
+  `lib/settings.ts`): `[threadId, open][]`, the most recently set last,
+  capped at `ACTIVITY_OPEN_CAP` (200) so the oldest drop off. It survives a
+  thread switch, a view switch and an app restart. A single call's own
+  input and output inside an open group still expand one at a time, per
+  mount. `live` needs a turn in flight (`turnInFlight`), not just the
   live run: after `turn_ended` (a Stop mid-tool or mid-reasoning
   included) the run is idle and no group looks live.
 - **The working row** (`WorkingRow`, `workingPhase`): while a turn is in
@@ -634,7 +674,10 @@ which also deduplicates a replay against a frame that raced it.
   `shiki/core` with a curated language list, because `@streamdown/code`
   pulls every shiki grammar into the bundle. Add a language there, not by
   swapping the plugin.
-- Reasoning uses the kit's `Reasoning` with `isStreaming`; a historical
+- Reasoning uses the kit's `Reasoning` with `isStreaming`; the streamed
+  block at the transcript end is controlled by the thread's activity
+  state (closed: its header only), and the kit's own open-on-stream-start
+  and close-on-stream-end are off whenever `open` is passed. A historical
   block passes its `duration_ms` as the kit's `duration` (seconds). The
   kit's default trigger text comes from `chat` `reasoning.*` ("Thinking…" /
   "Thought for N s" / "Thought for a few seconds" without a duration).
@@ -755,6 +798,50 @@ whose row carries no runner reads "Žádný runner není přihlášený". A chan
 calls `patchSessionRunnerInstance` (`PATCH /sessions/:id`, central in a
 team workspace; 409 `SESSION_NOT_DRAFT` once promoted). The host is
 `hostDisplayName(session)`, a label, hidden when unknown.
+
+## The / menu
+
+A `/` at the start of the message opens a menu above the composer
+(`components/SlashCommandMenu.tsx`; the pure part is `lib/slash-menu.ts`,
+tested in `test/web-slash-menu.test.ts`). It stays open while the message
+is only a command name (`slashQuery`: no whitespace yet) and until Esc,
+which holds for that exact text. Groups, in order: **Portuni** (the
+header's thread actions under the header's own conditions,
+`portuniSlashActions`: Přejmenovat, Předat, Pokračovat v nové session,
+Uzavřít), **CLI commands** and **skills** (`kind` of each row of `GET
+/runners/:runner/capabilities`). Typing filters every group (a command's
+aliases count, so `/cost` finds `/usage`), a prefix of the name or label
+first, then a match inside it; an empty group is not shown, and a runner
+without commands shows only Portuni's. The highlight starts on the best
+match, a runner's command before Portuni's at the same rank
+(`initialSlashHighlight`). A Portuni action that acts at once (Předat,
+Pokračovat, Uzavřít, which deletes a draft) gets it only when the query
+names it in full (its id, or its whole label without spaces), so a
+half-typed `/c` on the way to `/compact` never leaves Enter on it, also
+while the runner's list is loading, after a failed probe, or for a
+runner that cannot tell; with only such rows matching nothing is
+highlighted and Enter and Tab do nothing. A bare `/` starts on the first
+row that may carry it. Up/Down move the highlight (typing starts it
+over), Tab chooses, Enter
+chooses too except on a runner's command typed out in full, which it
+sends as it is (`slashEnterSends`), Esc closes; with nothing matching,
+Enter sends as usual. A CLI command or skill goes into the composer as
+`/<name> ` for its arguments and is sent as an ordinary message; a
+Portuni row clears the composer and runs its action. Esc with the menu
+open only closes the menu; it never stops a turn.
+
+The list is the window's `runnerCapabilities` resource
+(`lib/runner-resources.ts`), keyed by runner and instance like the models,
+and read the first time the menu opens in a chat (not on mount). When the
+menu opens on an answer older than `CAPABILITIES_REFRESH_MS` (10 min; one
+without a probe after `CAPABILITIES_RETRY_MS`, 1 min),
+`refreshRunnerCapabilities` reads it again and keeps the older list on
+screen until the new one arrives (`capabilitiesNeedRefresh`).
+
+An `assistant_message` with `payload.command` is a `command_output` row:
+a small system line ("Output of /context", in the danger colour when the
+command failed or did not run; without a name "Command output") over the
+text in a quiet box, never a reply bubble.
 
 ## No access echo
 

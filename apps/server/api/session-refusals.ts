@@ -27,12 +27,18 @@ import {
   NoLiveRunError,
   NoRunnerAvailableError,
   SessionHandoffError,
+  SessionMcpError,
   SessionNotFoundError,
 } from "../domain/runner/session-runtime.js";
 
 export interface SessionRefusal {
   status: 400 | 404 | 409;
-  code: SessionHandoffError["code"] | "NO_LIVE_RUN" | "NO_RUNNER_AVAILABLE" | "SESSION_NOT_FOUND";
+  code:
+    | SessionHandoffError["code"]
+    | SessionMcpError["code"]
+    | "NO_LIVE_RUN"
+    | "NO_RUNNER_AVAILABLE"
+    | "SESSION_NOT_FOUND";
   message: string;
   params?: ErrorParams;
 }
@@ -44,6 +50,15 @@ export function sessionRefusal(err: unknown): SessionRefusal | null {
       code: err.code,
       message: err.message,
       ...(err.params && Object.keys(err.params).length > 0 ? { params: err.params } : {}),
+    };
+  }
+  if (err instanceof SessionMcpError) {
+    const params = Object.fromEntries(Object.entries(err.params ?? {}).filter(([, v]) => v !== undefined));
+    return {
+      status: err.code === "MCP_SERVER_NOT_FOUND" ? 404 : 409,
+      code: err.code,
+      message: err.message,
+      ...(Object.keys(params).length > 0 ? { params } : {}),
     };
   }
   if (err instanceof NoLiveRunError) {

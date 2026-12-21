@@ -75,7 +75,7 @@ server's `node:test` runner, and produces these row kinds:
 | prompt | `user_message` | `Message from="user"`: bubble, as today |
 | answer | `assistant_message` | `Message from="assistant"`: plain text, `Streamdown` |
 | activity group | every `reasoning`, `tool_call`, `file_change` between two answers (or between a prompt and the first answer) of one run | one collapsed summary row; expanded, a `ChainOfThought` list with one `Tool` per call |
-| live activity | the current run's open activity group while the run is live | the group's summary row plus the one tool that is `running`, always expanded, at the transcript end |
+| live activity | the current run's open activity group while the run is live | the group's summary row at the transcript end, open or closed by the thread's activity state like every other group |
 | working | a live run with no open tool and no delta in flight | `Loader` with a label and an elapsed counter |
 | question | `question` | marker when historical; `Confirmation` above the composer when open (unchanged) |
 | compaction | `compaction` | `Checkpoint` (unchanged) |
@@ -104,9 +104,11 @@ no time.
 
 Expanded, the group is a `ChainOfThought` whose steps are the calls in
 order, each a `Tool` with the input summary and output excerpt, and the
-reasoning block first when there is one. The expanded state is per
-group and per mount; a group never expands on its own except the live
-one.
+reasoning block first when there is one. The expanded state is the
+thread's: one value for every group of the thread (and the streaming
+reasoning), set by a click on any group's header, closed until then,
+remembered per thread on this device; no group expands or collapses on
+its own.
 
 ### The live row
 

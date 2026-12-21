@@ -40,6 +40,7 @@ import {
   threadCloseAction,
 } from "../lib/session-views";
 import { useLocalHost } from "../lib/use-local-host";
+import { loadActivityOpen, saveActivityOpen } from "../lib/settings";
 import type { SessionRunRow, SessionSummary } from "../types";
 import type { SessionStore } from "../lib/session-store";
 import { selectSession } from "../lib/session-selectors";
@@ -70,7 +71,6 @@ import {
   deltaBuffersAfter,
   createDeltaCoalescer,
   deriveTranscriptRows,
-  activityGroupView,
   activitySummary,
   workingPhase,
   runIsLiveFor,
@@ -98,7 +98,7 @@ import { contextRingState, latestContextUsage } from "../lib/context-ring";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SelectGroup, SelectLabel } from "@/components/ui/select";
-import { BrainIcon, Check, CircleX, Pencil, Redo2, Share2, X } from "lucide-react";
+import { BrainIcon, Check, CircleX, Pencil, Plug, Redo2, Share2, X } from "lucide-react";
 import {
   Conversation,
   ConversationContent,
@@ -139,7 +139,11 @@ import {
   ContextInputUsage,
   ContextOutputUsage,
   ContextTrigger,
+  ContextTriggerButton,
 } from "@/components/ai-elements/context";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { ContextPanel } from "./ContextPanel";
+import { McpPanel } from "./McpPanel";
 import {
   ChainOfThought,
   ChainOfThoughtContent,
@@ -171,9 +175,29 @@ import {
   renamePersistentSession,
 } from "../api";
 import type { RunnerInstanceSummary, RunnerModel } from "../lib/runners";
-import { runnerDefaults, runnerInstancesResource, runnerModels, runnersResource } from "../lib/resources";
-import { runnerDefaultsKey, runnerModelsKey } from "../lib/runner-resources";
-import { useKeyedResource, useResource } from "../lib/use-resource";
+import {
+  refreshRunnerCapabilities,
+  runnerCapabilities,
+  runnerDefaults,
+  runnerInstancesResource,
+  runnerModels,
+  runnersResource,
+} from "../lib/resources";
+import { runnerCapabilitiesKey, runnerDefaultsKey, runnerModelsKey } from "../lib/runner-resources";
+import {
+  capabilitiesNeedRefresh,
+  initialSlashHighlight,
+  moveSlashHighlight,
+  portuniSlashActions,
+  slashInsertText,
+  slashMenuItems,
+  slashEnterSends,
+  slashQuery,
+  type SlashMenuItem,
+  type SlashPortuniAction,
+} from "../lib/slash-menu";
+import { SlashCommandMenu } from "./SlashCommandMenu";
+import { useKeyedResource, useKeyedResourceState, useResource } from "../lib/use-resource";
 
 const EMPTY_INSTANCES: RunnerInstanceSummary[] = [];
 const EMPTY_MODELS: RunnerModel[] = [];
@@ -249,6 +273,17 @@ export default function SessionChat({
   // #461: the label the events route answers with when the conversation is
   // on another machine -- null while it is here, or not known yet.
   const [transcriptHost, setTranscriptHost] = useState<string | null>(null);
+  // The thread's one activity open state (lib/settings.ts), seeded once per
+  // mount like the draft below: the caller keys this component on the
+  // session id.
+  const [activityOpen, setActivityOpenState] = useState(() => loadActivityOpen(sessionId));
+  const setActivityOpen = useCallback(
+    (open: boolean) => {
+      setActivityOpenState(open);
+      saveActivityOpen(sessionId, open);
+    },
+    [sessionId],
+  );
   // The composer's draft belongs to the session, not to this component --
   // see lib/session-drafts.ts. Seeded once per mount (the caller keys this
   // component on the session id, so a different session is a different
@@ -315,6 +350,7 @@ export default function SessionChat({
         runnersResource.invalidate();
         runnerModels.invalidate();
         runnerDefaults.invalidate();
+        runnerCapabilities.invalidate();
       })
       .catch(() => undefined);
   }, [needsRunner, sessionId]);
@@ -334,6 +370,27 @@ export default function SessionChat({
   const ownModel = session?.model ?? null;
   const defaults =
     useKeyedResource(runnerDefaults, runnerDefaultsKey(runner ?? "claude", instanceId, ownModel))?.defaults ?? null;
+
+  // The / menu: open while the message is only a command name after a
+  // leading slash, until Esc (which holds for that exact text). The
+  // runner's list is read the first time the menu opens in this chat --
+  // once per window and account (lib/resources.ts) -- and again when it
+  // opens on an old answer.
+  const query = slashQuery(composerText);
+  const [slashDismissedAt, setSlashDismissedAt] = useState<string | null>(null);
+  const [slashWanted, setSlashWanted] = useState(false);
+  // Where an arrow key moved the highlight, for the list it moved it in.
+  const [slashMoved, setSlashMoved] = useState<{ list: string; index: number } | null>(null);
+  const slashOpen = query !== null && slashDismissedAt !== composerText;
+  const capabilitiesKey = runnerCapabilitiesKey(runner ?? "claude", instanceId);
+  const capabilitiesState = useKeyedResourceState(runnerCapabilities, slashWanted ? capabilitiesKey : null);
+  useEffect(() => {
+    if (!slashOpen) return;
+    setSlashWanted(true);
+    if (capabilitiesNeedRefresh(runnerCapabilities.peek(capabilitiesKey), Date.now())) {
+      void refreshRunnerCapabilities(capabilitiesKey);
+    }
+  }, [slashOpen, capabilitiesKey]);
 
   // Backfill + subscribe. Keyed on the thread id alone: state and waiting
   // come from the store's record now, so nothing in here reads a session
@@ -455,6 +512,17 @@ export default function SessionChat({
   // is here, else the summary's counters (a list row, a reload before the
   // replay). Absent entirely for a draft or a session that never reported.
   const liveUsage = useMemo(() => latestContextUsage(events), [events]);
+  // The ring's hover card is the quick preview, a click opens the panel;
+  // the card closes while the panel is open so the two never overlap.
+  const [contextPanelOpen, setContextPanelOpen] = useState(false);
+  const [contextHoverOpen, setContextHoverOpen] = useState(false);
+  const [mcpPanelOpen, setMcpPanelOpen] = useState(false);
+  const toggleContextPanel = (open: boolean) => {
+    // Radix reports a hover card's close only when it differs from the
+    // controlled value, so the card is closed here, not merely hidden.
+    if (open) setContextHoverOpen(false);
+    setContextPanelOpen(open);
+  };
 
   // #492: one answer per question -- a second click or Enter while the
   // first is on its way is dropped, not sent into a NO_PENDING_QUESTION.
@@ -686,6 +754,52 @@ export default function SessionChat({
   // #498: a closed thread takes a message too -- it reopens on it.
   const composerDisabled = !threadAcceptsMessages(session.state) || isWaiting || elsewhere !== null;
 
+  // #498: Uzavřít asks nothing -- a closed thread reopens by writing into
+  // it. #506: a draft's Uzavřít deletes it.
+  const handleCloseThread = () => {
+    if (threadCloseAction(session.state) === "delete") deleteDraftSession(session.id);
+    else void runAction("close");
+  };
+
+  const portuniLabels: Record<SlashPortuniAction, string> = {
+    rename: t(($) => $.header.rename),
+    handoff: t(($) => $.header.hand_off),
+    continue: t(($) => $.header.continue),
+    close: t(($) => $.header.close),
+  };
+  const slashItems: SlashMenuItem[] =
+    slashOpen && !composerDisabled
+      ? slashMenuItems(
+          query ?? "",
+          actionPending !== null || renaming
+            ? []
+            : portuniSlashActions({ state: session.state, elsewhere: elsewhere !== null, handoffUnavailable }).map(
+                (action) => ({ action, label: portuniLabels[action] }),
+              ),
+          capabilitiesState.value?.commands ?? [],
+        )
+      : [];
+  const showSlashMenu = slashOpen && !composerDisabled;
+  // The highlight follows the best match until an arrow key moves it; a
+  // new query or a new list starts over.
+  const slashListKey = `${query ?? ""}\u0000${slashItems.map((i) => i.key).join(",")}`;
+  const highlighted =
+    slashMoved !== null && slashMoved.list === slashListKey ? slashMoved.index : initialSlashHighlight(query ?? "", slashItems);
+  const setSlashHighlight = (index: number) => setSlashMoved({ list: slashListKey, index });
+  // A runner's command goes into the composer for its arguments and is
+  // sent as an ordinary message; Portuni's own runs its header action.
+  const chooseSlashItem = (item: SlashMenuItem) => {
+    if (item.group !== "portuni") {
+      setComposerText(slashInsertText(item.command));
+      return;
+    }
+    setComposerText("");
+    if (item.action === "rename") startRename();
+    else if (item.action === "handoff") void handleHandoff();
+    else if (item.action === "continue") void handleContinue();
+    else handleCloseThread();
+  };
+
   return (
     <div className="flex h-full min-w-0 flex-col">
       <div className="flex min-h-[42px] items-center justify-between gap-3 border-b border-[var(--color-border)] px-4 py-1.5">
@@ -745,7 +859,10 @@ export default function SessionChat({
           ) : (
             <>
               {ring && (
+                <Popover open={contextPanelOpen} onOpenChange={toggleContextPanel}>
                 <Context
+                  open={contextHoverOpen}
+                  onOpenChange={(open) => setContextHoverOpen(open && !contextPanelOpen)}
                   usedTokens={ring.used}
                   maxTokens={ring.max}
                   label={ring.label}
@@ -755,11 +872,15 @@ export default function SessionChat({
                       : undefined
                   }
                 >
-                  <ContextTrigger
-                    className="mr-1 h-7 gap-1.5 px-1.5 text-[12px]"
-                    style={{ color: ring.warn ? "var(--color-node-process)" : "var(--color-text-dim)" }}
-                    title={t(($) => $.context.ring_label)}
-                  />
+                  <ContextTrigger>
+                    <PopoverTrigger asChild>
+                      <ContextTriggerButton
+                        className="mr-1 h-7 gap-1.5 px-1.5 text-[12px]"
+                        style={{ color: ring.warn ? "var(--color-node-process)" : "var(--color-text-dim)" }}
+                        title={t(($) => $.context.ring_label)}
+                      />
+                    </PopoverTrigger>
+                  </ContextTrigger>
                   <ContextContent align="end">
                     <ContextContentHeader />
                     {liveUsage && (
@@ -770,7 +891,42 @@ export default function SessionChat({
                       </ContextContentBody>
                     )}
                   </ContextContent>
+                  <PopoverContent align="end" className="w-80 gap-0 overflow-hidden p-0">
+                    <ContextPanel sessionId={session.id} open={contextPanelOpen} />
+                  </PopoverContent>
                 </Context>
+                </Popover>
+              )}
+              {/* The thread's MCP servers: a running thread's live state, a
+                  suspended one's from the runner profile, both with sign-in. */}
+              {(session.state === "running" || session.state === "suspended") && (
+                <Popover open={mcpPanelOpen} onOpenChange={setMcpPanelOpen}>
+                  <PopoverTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      title={t(($) => $.mcp.open)}
+                      aria-label={t(($) => $.mcp.open)}
+                      className="text-[var(--color-text-dim)] hover:text-[var(--color-text)]"
+                    >
+                      <Plug />
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent align="end" className="w-96 gap-0 overflow-hidden p-0">
+                    <McpPanel
+                      sessionId={session.id}
+                      open={mcpPanelOpen}
+                      onContinue={
+                        threadCanContinue(session.state) && !elsewhere
+                          ? () => {
+                              setMcpPanelOpen(false);
+                              void handleContinue();
+                            }
+                          : undefined
+                      }
+                    />
+                  </PopoverContent>
+                </Popover>
               )}
               <HeaderIcon onClick={startRename} disabled={actionPending !== null} title={t(($) => $.header.rename)}>
                 <Pencil />
@@ -813,12 +969,7 @@ export default function SessionChat({
                 <>
                   <span aria-hidden className="mx-1 h-3.5 w-px bg-[var(--color-border)]" />
                   <HeaderIcon
-                    onClick={() => {
-                      // #498: Uzavřít asks nothing -- a closed thread
-                      // reopens by writing into it.
-                      if (threadCloseAction(session.state) === "delete") deleteDraftSession(session.id);
-                      else void runAction("close");
-                    }}
+                    onClick={handleCloseThread}
                     disabled={actionPending !== null}
                     title={actionPending === "close" ? t(($) => $.header.closing) : t(($) => $.header.close)}
                     className="hover:bg-[var(--color-danger-bg)] hover:text-[var(--color-danger)]"
@@ -886,10 +1037,16 @@ export default function SessionChat({
           ) : (
             <>
               {rows.map((row) => (
-                <TranscriptRowView key={row.key} row={row} onOpenFile={onOpenFile} />
+                <TranscriptRowView
+                  key={row.key}
+                  row={row}
+                  onOpenFile={onOpenFile}
+                  activityOpen={activityOpen}
+                  onActivityOpenChange={setActivityOpen}
+                />
               ))}
               {streamingReasoning && (
-                <Reasoning isStreaming defaultOpen>
+                <Reasoning isStreaming open={activityOpen} onOpenChange={setActivityOpen}>
                   <ReasoningTrigger />
                   <ReasoningContent translate="no">{streamingReasoning}</ReasoningContent>
                 </Reasoning>
@@ -914,6 +1071,16 @@ export default function SessionChat({
 
       <div className="border-t border-[var(--color-border)] py-3">
         <div className={THREAD_COLUMN}>
+        <div className="relative">
+        {showSlashMenu && (
+          <SlashCommandMenu
+            items={slashItems}
+            highlighted={highlighted}
+            loading={capabilitiesState.loading}
+            onChoose={chooseSlashItem}
+            onHighlight={setSlashHighlight}
+          />
+        )}
         <PromptInput
           onSubmit={(message) => void handlePromptSubmit(message)}
           className="[&_[data-slot=input-group]]:border-[var(--color-border-strong)] [&_[data-slot=input-group]]:bg-[var(--color-surface)] dark:[&_[data-slot=input-group]]:bg-[var(--color-surface)]"
@@ -921,12 +1088,43 @@ export default function SessionChat({
           <PromptInputBody>
             <PromptInputTextarea
               value={composerText}
-              onChange={(e) => setComposerText(e.target.value)}
+              onChange={(e) => {
+                setComposerText(e.target.value);
+                // Typing starts the highlight over: a row an arrow key
+                // chose for an earlier query does not come back with it.
+                setSlashMoved(null);
+              }}
               disabled={composerDisabled || sending}
               // #378: Esc stops the current turn the same way the composer's
               // own stop button does -- a no-op when nothing is live, so
               // this is safe to fire regardless of runIsLive.
               onKeyDown={(e) => {
+                if (showSlashMenu) {
+                  if (e.key === "Escape") {
+                    e.preventDefault();
+                    setSlashDismissedAt(composerText);
+                    return;
+                  }
+                  if (slashItems.length > 0 && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+                    e.preventDefault();
+                    setSlashHighlight(moveSlashHighlight(highlighted, slashItems.length, e.key === "ArrowDown" ? 1 : -1));
+                    return;
+                  }
+                  const enter = e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing;
+                  // Rows but none highlighted (a half-typed name only a
+                  // Portuni action that ends the thread matches): Enter and
+                  // Tab do nothing until an arrow key or the mouse picks.
+                  if (slashItems.length > 0 && highlighted < 0 && (e.key === "Tab" || enter)) {
+                    e.preventDefault();
+                    return;
+                  }
+                  const current = slashItems[Math.min(highlighted, slashItems.length - 1)];
+                  if (current && (e.key === "Tab" || (enter && !slashEnterSends(query ?? "", current)))) {
+                    e.preventDefault();
+                    chooseSlashItem(current);
+                    return;
+                  }
+                }
                 if (e.key === "Escape" && turnActive) {
                   e.preventDefault();
                   void runAction("interrupt");
@@ -1047,6 +1245,7 @@ export default function SessionChat({
           </PromptInputFooter>
         </PromptInput>
         </div>
+        </div>
       </div>
     </div>
   );
@@ -1087,7 +1286,17 @@ function SystemMarker({ children }: { children: React.ReactNode }) {
 // Rule 1: the prompt and the answer are the only rows at full weight;
 // activity is one folded group per turn, bookkeeping is no row at all
 // (lib/session-chat.ts's deriveTranscriptRows decides).
-function TranscriptRowView({ row, onOpenFile }: { row: TranscriptRow; onOpenFile?: (relPath: string) => void }) {
+function TranscriptRowView({
+  row,
+  onOpenFile,
+  activityOpen,
+  onActivityOpenChange,
+}: {
+  row: TranscriptRow;
+  onOpenFile?: (relPath: string) => void;
+  activityOpen: boolean;
+  onActivityOpenChange: (open: boolean) => void;
+}) {
   const { t } = useTranslation("chat");
   switch (row.kind) {
     case "prompt":
@@ -1106,8 +1315,32 @@ function TranscriptRowView({ row, onOpenFile }: { row: TranscriptRow; onOpenFile
           </MessageContent>
         </Message>
       );
+    case "command_output":
+      // The runner's own output, not the model's reply: a system line with
+      // the text in a quiet box under it.
+      return (
+        <div className="flex flex-col gap-1">
+          <SystemMarker>
+            <span style={row.failed ? { color: "var(--color-danger)" } : undefined}>
+              {row.name === ""
+                ? row.failed
+                  ? t(($) => $.transcript.command_failed_unnamed)
+                  : t(($) => $.transcript.command_output_unnamed)
+                : row.failed
+                  ? t(($) => $.transcript.command_failed, { name: row.name })
+                  : t(($) => $.transcript.command_output, { name: row.name })}
+            </span>
+          </SystemMarker>
+          <div
+            className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-[12px] text-[var(--color-text-muted)]"
+            translate="no"
+          >
+            <MessageResponse>{row.text}</MessageResponse>
+          </div>
+        </div>
+      );
     case "activity":
-      return <ActivityGroupRow row={row} onOpenFile={onOpenFile} />;
+      return <ActivityGroupRow row={row} onOpenFile={onOpenFile} open={activityOpen} onOpenChange={onActivityOpenChange} />;
     case "question":
       return (
         <SystemMarker>
@@ -1152,19 +1385,25 @@ function TranscriptRowView({ row, onOpenFile }: { row: TranscriptRow; onOpenFile
 }
 
 // One turn's activity: collapsed to its sentence, expanded to a
-// ChainOfThought with one Tool per call. The live group (the current
-// run's open one) starts expanded on the tool that is running; a
-// historical group starts collapsed. The header toggles both, per mount
-// (`activityGroupView`).
-function ActivityGroupRow({ row, onOpenFile }: { row: ActivityRow; onOpenFile?: (relPath: string) => void }) {
+// ChainOfThought with one Tool per call. Open or closed is the thread's,
+// not the group's: every group of the thread follows the one value, and a
+// live group stays closed on its shimmering header until the user opens it.
+function ActivityGroupRow({
+  row,
+  onOpenFile,
+  open,
+  onOpenChange,
+}: {
+  row: ActivityRow;
+  onOpenFile?: (relPath: string) => void;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
   const { t } = useTranslation("chat");
-  const [userOpen, setUserOpen] = useState<boolean | null>(null);
-  const running = row.live ? row.items.find((i) => i.kind === "tool" && i.call.status === "started") : undefined;
-  const view = activityGroupView(row.live, userOpen, running !== undefined);
   const summary = activitySummary(row.items, t);
   const headerText = summary.text || (row.live ? t(($) => $.activity.working) : t(($) => $.activity.fallback));
   return (
-    <ChainOfThought open={view.open} onOpenChange={setUserOpen} className="text-[12.5px]">
+    <ChainOfThought open={open} onOpenChange={onOpenChange} className="text-[12.5px]">
       <ChainOfThoughtHeader
         className="text-[12.5px]"
         style={summary.failed > 0 ? { color: "var(--color-danger)" } : undefined}
@@ -1172,11 +1411,9 @@ function ActivityGroupRow({ row, onOpenFile }: { row: ActivityRow; onOpenFile?: 
         {row.live ? <Shimmer duration={1.5}>{headerText}</Shimmer> : headerText}
       </ChainOfThoughtHeader>
       <ChainOfThoughtContent>
-        {view.runningOnly && running ? (
-          <ToolStep item={running} onOpenFile={onOpenFile} />
-        ) : (
-          row.items.map((item) => <ToolStep key={item.seq} item={item} onOpenFile={onOpenFile} />)
-        )}
+        {row.items.map((item) => (
+          <ToolStep key={item.seq} item={item} onOpenFile={onOpenFile} />
+        ))}
       </ChainOfThoughtContent>
     </ChainOfThought>
   );
