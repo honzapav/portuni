@@ -12,7 +12,7 @@
 // while a caller is still awaiting a different runtime method) are
 // persisted and published in emission order, never interleaved.
 
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { getDb } from "../../infra/db.js";
 import { getSessionScope, threadNameFromFirstMessage } from "../sessions.js";
@@ -1911,7 +1911,27 @@ export function createSessionRuntime(deps: CreateSessionRuntimeDeps): SessionRun
     return session.instance_id ? ((await getInstanceEnv(session.instance_id)) ?? {}) : {};
   }
 
+  // The thread's folder on this device, where its runs run: the runner's
+  // profile can configure a server for that folder alone, so the profile
+  // is listed and signed in to from there. Undefined when the folder is
+  // not on this device (the runner then uses a neutral one).
+  async function mcpCwd(session: SessionRow): Promise<string | undefined> {
+    if (!session.node_id) return undefined;
+    try {
+      const path = await getMirrorPath(session.user_id, session.node_id);
+      if (!path) return undefined;
+      return (await stat(path)).isDirectory() ? path : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
   async function sessionMcp(sessionId: string, part?: "login"): Promise<SessionMcpInfo | null> {
+    // A sign-in this device started is followed from its own memory and
+    // asks no one, central included: starting it read the thread's record,
+    // which is the access check, and the runner is on this device.
+    const job = part === "login" ? mcpLogins.get(sessionId) : undefined;
+    if (job) return { session_id: sessionId, login: job.info, host: null, source: "skipped", servers: [] };
     const session = await store.getSession(sessionId);
     if (!session) return null;
     const { live, host } = await mcpPlace(session);
@@ -1930,7 +1950,10 @@ export function createSessionRuntime(deps: CreateSessionRuntimeDeps): SessionRun
     const adapter = session.runner ? registry.getAdapter(session.runner) : null;
     if (!adapter?.listMcpServers) return { ...base, source: "unsupported", servers: [] };
     try {
-      const servers = await adapter.listMcpServers({ instanceEnv: await mcpInstanceEnv(session) });
+      const servers = await adapter.listMcpServers({
+        instanceEnv: await mcpInstanceEnv(session),
+        cwd: await mcpCwd(session),
+      });
       mcpProfileListings.set(session.id, servers);
       return { ...base, source: "profile", servers: servers.map(mcpServerInfo) };
     } catch {
@@ -1976,10 +1999,11 @@ export function createSessionRuntime(deps: CreateSessionRuntimeDeps): SessionRun
         throw new SessionMcpError("MCP_LOGIN_RUNNING", "a sign-in is already running for this thread");
       }
       const instanceEnv = await mcpInstanceEnv(session);
+      const cwd = await mcpCwd(session);
       // A run that ended since the lookup leaves the profile's list.
       let known = live?.handle.mcpServers ? await live.handle.mcpServers().catch(() => undefined) : undefined;
       try {
-        known ??= mcpProfileListings.get(sessionId) ?? (await adapter.listMcpServers?.({ instanceEnv }));
+        known ??= mcpProfileListings.get(sessionId) ?? (await adapter.listMcpServers?.({ instanceEnv, cwd }));
       } catch {
         throw new SessionMcpError("MCP_ACTION_FAILED", "the runner did not list its MCP servers", { server: name });
       }
@@ -2001,7 +2025,7 @@ export function createSessionRuntime(deps: CreateSessionRuntimeDeps): SessionRun
       mcpLogins.set(sessionId, job);
       const login = adapter.loginMcpServer.bind(adapter);
       void (async () => {
-        const result = await login({ instanceEnv, name, signal: job.abort.signal }).catch(
+        const result = await login({ instanceEnv, name, signal: job.abort.signal, cwd }).catch(
           () => ({ ok: false, error: "failed" }) as const,
         );
         let info: SessionMcpLoginInfo;

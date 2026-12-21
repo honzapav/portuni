@@ -181,7 +181,7 @@ export function mcpLoginCommand(
   return { file: executable, args: ["mcp", "login", name], env: { ...env } };
 }
 
-// #713: the CLI's toggleMcpServer() is not run-only. It writes the switch
+// The CLI's toggleMcpServer() is not run-only. It writes the switch
 // into the profile's global config (`.claude.json`) under
 // `projects[<key>].disabledMcpServers` (CLI 2.1.353, for user, project and
 // local servers alike), so every later run there, and a terminal `claude`,

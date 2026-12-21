@@ -1,4 +1,4 @@
-// #713: the thread's MCP panel switches a server on or off for the running
+// The thread's MCP panel switches a server on or off for the running
 // thread only, but the Claude CLI writes every switch into the profile's
 // global config (see claude-mcp.ts `snapshotProfileMcpServer`), which
 // every later run there reads. This ledger takes that back:

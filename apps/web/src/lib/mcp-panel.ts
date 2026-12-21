@@ -64,7 +64,8 @@ function mcpPanelRows(info: SessionMcpInfo, loginRunning: boolean, t: TFunction<
   return info.servers.map((s) => {
     const acts: RowAction[] = [];
     if (!s.managed) {
-      if (live) acts.push("reconnect", s.status === "disabled" ? "enable" : "disable");
+      // The runner refuses to reconnect a server that is switched off.
+      if (live) acts.push(...(s.status === "disabled" ? (["enable"] as const) : (["reconnect", "disable"] as const)));
       if (s.can_login && !loginRunning && s.status !== "disabled") acts.push("login");
     }
     const actions = acts.map((action) => ({ action, label: actionLabel(action, t) }));

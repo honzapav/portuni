@@ -177,8 +177,11 @@ origin and status. Portuni's own servers show "Managed by Portuni" and no
 buttons; every other server has Reconnect and Turn off/on while the thread
 runs here, and Sign in where the runner can sign in to it (also on a
 suspended thread). A sign-in in progress hides the other Sign in buttons,
-shows Cancel and is followed with `?part=login` every 1.5 s (which asks the
-runner nothing) until it ends; the list is then read once more. A sign-in
+shows Cancel and is followed with `?part=login` every 1.5 s (the device
+answers from memory, asking neither the runner nor central) until it ends;
+a failed look doubles the wait up to 60 s and none goes out during a 429
+cooldown (`poll-policy.ts` `mcpLoginFollowDelay`). The list is then read
+once more. A server that is off offers Turn on but no Reconnect. A sign-in
 the running process could not take over offers Pokračovat v nové session.
 
 Host (#428): both surfaces render `hostDisplayName(session)`

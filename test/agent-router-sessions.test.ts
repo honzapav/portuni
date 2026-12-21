@@ -39,6 +39,7 @@ import type { OrientationSummary } from "../apps/server/domain/write-scope.js";
 import type { SessionScopeRecord } from "../apps/server/shared/api-types.js";
 import { registerAdapter, clearRegistryForTests } from "../apps/server/domain/runner/registry.js";
 import { FakeRunnerAdapter, type FakeScriptStep } from "../apps/server/domain/runner/adapters/fake.js";
+import type { RunnerMcpLoginResult } from "../apps/server/domain/runner/types.js";
 import { resetGateCachesForTesting } from "../apps/server/http/middleware.js";
 import { resetLocalDbForTests } from "../apps/server/domain/sync/local-db.js";
 import { getMirrorPath, registerMirror } from "../apps/server/domain/sync/mirror-registry.js";
@@ -1776,6 +1777,76 @@ describe("agent-router: sessions/tasks", () => {
       `only reads of the record and its runs reach central: ${centralCalls.join(", ")}`,
     );
     assert.ok(centralCalls.includes("getSessionRecord"));
+  });
+
+  // A sign-in on the sync agent: the panel follows it with ?part=login
+  // while it runs, and that follow is answered from the device's memory
+  // without a single call to central.
+  it("a sign-in is started here and followed without asking central", async () => {
+    clearRegistryForTests();
+    const finishers: Array<(r: RunnerMcpLoginResult) => void> = [];
+    const adapter = new FakeRunnerAdapter({
+      script: [{ wait: "message" }],
+      mcpServers: [
+        { name: "authy", origin: "profile", status: "needs_auth", error: null, managed: false, remote: true },
+      ],
+      profileMcpServers: [],
+      login: () => new Promise<RunnerMcpLoginResult>((resolve) => void finishers.push(resolve)),
+    });
+    registerAdapter(adapter);
+    const start = await authFetch(`${base}/sessions`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ node_id: NODE_ID, brief: "x", runner: "fake" }),
+    });
+    const { session } = (await start.json()) as { session: SessionRow };
+
+    const signIn = await authFetch(`${base}/sessions/${session.id}/mcp`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "login", server: "authy" }),
+    });
+    assert.equal(signIn.status, 200);
+    assert.equal(((await signIn.json()) as { login: { state: string } }).login.state, "running");
+    assert.equal(finishers.length, 1);
+
+    const centralCalls: string[] = [];
+    const proto: Record<string, unknown> = Object.getPrototypeOf(fake);
+    const own: Record<string, unknown> = fake as never;
+    const spied = Object.getOwnPropertyNames(proto).filter((k) => k !== "constructor" && typeof proto[k] === "function");
+    for (const k of spied) {
+      const original = proto[k];
+      if (typeof original !== "function") continue;
+      own[k] = (...a: unknown[]) => {
+        centralCalls.push(k);
+        return original.apply(fake, a);
+      };
+    }
+    const follow = async () => {
+      const res = await authFetch(`${base}/sessions/${session.id}/mcp?part=login`);
+      assert.equal(res.status, 200);
+      return (await res.json()) as { source: string; servers: unknown[]; login: { state: string; reconnect: string | null } };
+    };
+    try {
+      for (let i = 0; i < 3; i++) {
+        const body = await follow();
+        assert.equal(body.source, "skipped");
+        assert.deepEqual(body.servers, []);
+        assert.equal(body.login.state, "running");
+      }
+      finishers[0]({ ok: true, next_start: false });
+      let ended = await follow();
+      for (let i = 0; i < 500 && ended.login.state === "running"; i++) {
+        await new Promise((r) => setImmediate(r));
+        ended = await follow();
+      }
+      assert.equal(ended.login.state, "succeeded");
+      assert.equal(ended.login.reconnect, "reconnected");
+    } finally {
+      for (const k of spied) delete own[k];
+    }
+    assert.deepEqual(centralCalls, [], `following a sign-in reaches central: ${centralCalls.join(", ")}`);
+    assert.equal(adapter.listMcpServersCalls, 0, "following a sign-in never asks the CLI");
   });
 
   // #456: resume-info moved to the device-local list -- the summary it

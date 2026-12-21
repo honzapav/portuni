@@ -63,7 +63,12 @@ export interface FakeRunnerAdapterOptions {
   // adapter has no listMcpServers().
   profileMcpServers?: RunnerMcpServer[] | Error;
   // loginMcpServer() itself; left out, the adapter has none.
-  login?: (input: { instanceEnv: Readonly<Record<string, string>>; name: string; signal: AbortSignal }) => Promise<RunnerMcpLoginResult>;
+  login?: (input: {
+    instanceEnv: Readonly<Record<string, string>>;
+    name: string;
+    signal: AbortSignal;
+    cwd?: string;
+  }) => Promise<RunnerMcpLoginResult>;
 }
 
 function isWaitStep(step: FakeScriptStep): step is { wait: "message" | "answer" } {
@@ -106,14 +111,17 @@ export class FakeRunnerAdapter implements RunnerAdapter {
   liveMcp: RunnerMcpServer[] | Error | undefined;
   mcpActions: Array<{ name: string; action: RunnerMcpServerAction }> = [];
   listMcpServersCalls = 0;
+  // Test-only: the folder each listMcpServers() call was asked to list from.
+  listMcpServersCwds: Array<string | undefined> = [];
   private readonly reconnectKeepsNeedsAuth: boolean;
   private readonly connectsAs: Record<string, RunnerMcpServer["status"]>;
   private readonly mcpActionError: Error | undefined;
-  listMcpServers?: (input: { instanceEnv: Readonly<Record<string, string>> }) => Promise<RunnerMcpServer[]>;
+  listMcpServers?: (input: { instanceEnv: Readonly<Record<string, string>>; cwd?: string }) => Promise<RunnerMcpServer[]>;
   loginMcpServer?: (input: {
     instanceEnv: Readonly<Record<string, string>>;
     name: string;
     signal: AbortSignal;
+    cwd?: string;
   }) => Promise<RunnerMcpLoginResult>;
 
   async models(): Promise<RunnerModel[]> {
@@ -131,8 +139,9 @@ export class FakeRunnerAdapter implements RunnerAdapter {
     this.mcpActionError = opts.mcpActionError;
     const profile = opts.profileMcpServers;
     if (profile !== undefined) {
-      this.listMcpServers = async () => {
+      this.listMcpServers = async (input) => {
         this.listMcpServersCalls++;
+        this.listMcpServersCwds.push(input.cwd);
         if (profile instanceof Error) throw profile;
         return profile.map((m) => ({ ...m }));
       };

@@ -227,6 +227,30 @@ describe("Claude adapter listMcpServers (fake CLI)", () => {
     const adapter = createClaudeAdapter({ resolveExecutable: async () => null });
     await assert.rejects(adapter.listMcpServers!({ instanceEnv: {} }));
   });
+
+  // A server configured for the thread's folder (`projects[<folder>].mcpServers`)
+  // is listed by the CLI only from that folder.
+  it("runs in the thread's folder when given one, else in the neutral folder", async () => {
+    const cwds: Array<string | undefined> = [];
+    const exec: CreateClaudeAdapterDeps["exec"] = (
+      _f: string,
+      _a: readonly string[],
+      opts: { cwd?: string },
+      cb: (e: Error | null, out: string, err: string) => void,
+    ): void => {
+      cwds.push(opts.cwd);
+      cb(null, SAMPLE_A, "");
+    };
+    const adapter = createClaudeAdapter({
+      exec,
+      resolveExecutable: async () => "/fake/bin/claude",
+      portuniOrigins: () => [],
+      detectCwd: () => "/neutral",
+    });
+    await adapter.listMcpServers!({ instanceEnv: {}, cwd: "/mirrors/node-a" });
+    await adapter.listMcpServers!({ instanceEnv: {} });
+    assert.deepEqual(cwds, ["/mirrors/node-a", "/neutral"]);
+  });
 });
 
 type FakeChild = ChildProcess & { stdout: PassThrough; stderr: PassThrough; stdin: PassThrough };
@@ -243,10 +267,17 @@ function fakeChild(pid: number): FakeChild {
 }
 
 function fakeSpawn(pid = 424242) {
-  const spawned: Array<{ file: string; args: readonly string[]; env: Record<string, string>; detached: boolean; child: FakeChild }> = [];
+  const spawned: Array<{
+    file: string;
+    args: readonly string[];
+    cwd: string | undefined;
+    env: Record<string, string>;
+    detached: boolean;
+    child: FakeChild;
+  }> = [];
   const spawnLogin: NonNullable<CreateClaudeAdapterDeps["spawnLogin"]> = (file, args, options) => {
     const child = fakeChild(pid);
-    spawned.push({ file, args, env: options.env, detached: options.detached, child });
+    spawned.push({ file, args, cwd: options.cwd, env: options.env, detached: options.detached, child });
     return child;
   };
   return { spawnLogin, spawned };
@@ -287,6 +318,27 @@ describe("Claude adapter loginMcpServer (fake CLI)", () => {
     child.emit("close", 0);
     assert.deepEqual(await pending, { ok: true, next_start: false });
     assert.equal(lines.some((l) => l.includes(AUTH_STATE) || l.includes("authorize?")), false, lines.join("\n"));
+  });
+
+  it("signs in from the thread's folder when given one, else from the neutral folder", async () => {
+    const fake = fakeSpawn();
+    const adapter = createClaudeAdapter({
+      spawnLogin: fake.spawnLogin,
+      platform: "darwin",
+      resolveExecutable: async () => "/fake/bin/claude",
+      detectCwd: () => "/neutral",
+    });
+    for (const cwd of ["/mirrors/node-a", undefined]) {
+      const before = fake.spawned.length;
+      const pending = adapter.loginMcpServer!({ instanceEnv: {}, name: "localsrv", signal: new AbortController().signal, cwd });
+      await until(() => fake.spawned.length === before + 1);
+      fake.spawned[before].child.emit("close", 1);
+      await pending;
+    }
+    assert.deepEqual(
+      fake.spawned.map((s) => s.cwd),
+      ["/mirrors/node-a", "/neutral"],
+    );
   });
 
   it("linux: the name reaches the CLI through env only", async () => {

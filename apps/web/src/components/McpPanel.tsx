@@ -4,7 +4,8 @@
 // not running). The list is read once each time the panel opens and on
 // "Check again", never on a timer: without a live run the runner checks
 // every server by connecting to it. Only a sign-in in progress is followed,
-// through `?part=login`, which asks the runner nothing.
+// through `?part=login`, which the device answers from its own memory:
+// it asks neither the runner nor central (lib/poll-policy.ts).
 
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -12,11 +13,9 @@ import { Button } from "@/components/ui/button";
 import { fetchSessionMcp, postSessionMcp } from "../api";
 import { displayError } from "../errors";
 import { mcpLoginView, mcpPanelView } from "../lib/mcp-panel";
+import { mcpLoginFollowDelay } from "../lib/poll-policy";
+import { rateLimitedUntil } from "../lib/rate-limit-cooldown";
 import type { SessionMcpAction, SessionMcpInfo, SessionMcpLoginInfo } from "../types";
-
-// How often a sign-in in progress is looked at; the read is the device's
-// own memory, not the runner.
-const LOGIN_FOLLOW_MS = 1500;
 
 const TONE_CLASS = {
   ok: "text-[var(--color-status-active)]",
@@ -74,20 +73,25 @@ export function McpPanel({
     if (!open || !loginRunning) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let failures = 0;
     const follow = () => {
+      const delay = mcpLoginFollowDelay({ failures, rateLimitedUntil: rateLimitedUntil(), now: Date.now() });
       timer = setTimeout(() => {
         fetchSessionMcp(sessionId, "login").then(
           (next) => {
             if (cancelled) return;
+            failures = 0;
             setLogin(next.login);
             if (next.login?.state === "running") follow();
             else load();
           },
           () => {
-            if (!cancelled) follow();
+            if (cancelled) return;
+            failures += 1;
+            follow();
           },
         );
-      }, LOGIN_FOLLOW_MS);
+      }, delay);
     };
     follow();
     return () => {

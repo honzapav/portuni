@@ -28,6 +28,8 @@ import type { RequestIdentity } from "../apps/server/auth/request-identity.js";
 import type { SessionMcpInfo, SessionSummary } from "../apps/server/shared/api-types.js";
 import { capturingResponse, fakeRequest } from "./helpers/http-fakes.js";
 import { insertIgnore } from "../apps/server/infra/sql.js";
+import { registerMirror } from "../apps/server/domain/sync/mirror-registry.js";
+import { resetLocalDbForTests } from "../apps/server/domain/sync/local-db.js";
 
 // The run's MCP bearer, and what a sign-in's terminal output would carry:
 // neither may end up in the transcript or the audit log.
@@ -84,7 +86,12 @@ function stubProvision() {
 // A sign-in the test finishes: each call waits until the test resolves it
 // (or, with `onAbort`, until the runtime aborts its signal).
 function controllableLogin(onAbort?: RunnerMcpLoginResult) {
-  const calls: Array<{ name: string; instanceEnv: Readonly<Record<string, string>>; signal: AbortSignal }> = [];
+  const calls: Array<{
+    name: string;
+    instanceEnv: Readonly<Record<string, string>>;
+    signal: AbortSignal;
+    cwd?: string;
+  }> = [];
   const resolvers: Array<(r: RunnerMcpLoginResult) => void> = [];
   const login: NonNullable<FakeRunnerAdapterOptions["login"]> = (input) => {
     calls.push(input);
@@ -178,6 +185,8 @@ describe("GET/POST /sessions/:id/mcp (personal workspace)", () => {
   before(async () => {
     dataDir = await mkdtemp(join(tmpdir(), "portuni-session-mcp-"));
     process.env.PORTUNI_DATA_DIR = dataDir;
+    process.env.PORTUNI_WORKSPACE_ROOT = dataDir;
+    resetLocalDbForTests();
     process.env.PORTUNI_HOST_ID = "test-host-1";
     process.env.PORTUNI_HOST_LABEL = "Test Host 1";
   });
@@ -186,7 +195,9 @@ describe("GET/POST /sessions/:id/mcp (personal workspace)", () => {
     setDbForTesting(null);
     setSessionRuntimeForTesting(null);
     clearRegistryForTests();
+    resetLocalDbForTests();
     delete process.env.PORTUNI_DATA_DIR;
+    delete process.env.PORTUNI_WORKSPACE_ROOT;
     delete process.env.PORTUNI_HOST_ID;
     delete process.env.PORTUNI_HOST_LABEL;
     await rm(dataDir, { recursive: true, force: true });
@@ -438,6 +449,29 @@ describe("GET/POST /sessions/:id/mcp (personal workspace)", () => {
     assert.equal(login.state, "succeeded");
     assert.equal(login.reconnect, "no_run");
     assert.deepEqual(adapter.mcpActions, []);
+  });
+
+  // The profile can configure a server for one folder alone; the runner
+  // lists it and signs in to it only from there, as its runs run there.
+  test("a thread without a live run lists and signs in from its folder on this device", async () => {
+    const fakeLogin = controllableLogin();
+    const adapter = await installRuntime({ profileMcpServers: PROFILE, login: fakeLogin.login });
+    const sessionId = await noRunSession("test-host-1");
+
+    // No folder on this device: the runner's neutral folder.
+    await getMcp(sessionId);
+    const missing = join(dataDir, "no-such-mirror");
+    await registerMirror("U1", dbFixture.nodeId, missing);
+    await getMcp(sessionId);
+    const folder = await mkdtemp(join(dataDir, "mirror-"));
+    await registerMirror("U1", dbFixture.nodeId, folder);
+    await getMcp(sessionId);
+    assert.deepEqual(adapter.listMcpServersCwds, [undefined, undefined, folder]);
+
+    assert.equal((await postMcp(sessionId, { action: "login", server: "authy" })).status, 200);
+    assert.equal(fakeLogin.calls[0]?.cwd, folder);
+    fakeLogin.finish({ ok: false, error: "failed" });
+    await loginDone(sessionId);
   });
 
   test("a thread another device runs names that device and refuses every act", async () => {

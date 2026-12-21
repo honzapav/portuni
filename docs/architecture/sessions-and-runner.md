@@ -797,12 +797,18 @@ human verification.
   nothing, or no answer in time with nothing changed, is
   `MCP_ACTION_FAILED`, never a 500. A Portuni connector is
   recognised by its URL as well as by the init-time switch-off, so it stays
-  managed when that switch-off did not land. `claude mcp list` runs in the
-  home directory like `detect()`; where the CLI does not trust that
-  folder, it starts no stdio server and the row is `unknown` ("Not
-  checked"). `login` starts `RunnerAdapter.loginMcpServer`
-  in the background and answers at once; `?part=login` reads the job
-  without asking the runner, `cancel_login` aborts it. A name must be one
+  managed when that switch-off did not land. `claude mcp list` and
+  `claude mcp login` run in the thread's folder (its mirror on this
+  device), where the live run runs, because the profile can configure a
+  server for one folder alone (`projects[<folder>].mcpServers`); without
+  the folder on this device they run in the home directory like
+  `detect()`. Where the CLI does not trust the folder, it starts no stdio
+  server and the row is `unknown` ("Not checked"). `login` starts
+  `RunnerAdapter.loginMcpServer` in the background and answers at once;
+  `?part=login` for a sign-in this device started is answered from the
+  job in memory, without reading the record, the runner or central
+  (starting it read the record, which is the access check);
+  `cancel_login` aborts it. A name must be one
   the runner lists (the live run's, or the thread's last profile listing).
   The Claude adapter runs `claude mcp login <name>` with the instance's env
   in a pseudo-terminal from `script(1)`: without a terminal the CLI never

@@ -44,7 +44,7 @@ const login = (over: Partial<SessionMcpLoginInfo>): SessionMcpLoginInfo => ({
 });
 
 describe("mcpPanelView", () => {
-  it("a live run offers reconnect and the toggle on every server but Portuni's, sign-in where it applies", () => {
+  it("a live run offers reconnect (not on a server that is off) and the toggle on every server but Portuni's, sign-in where it applies", () => {
     const view = mcpPanelView(live, false, t);
     assert.equal(view.togglesLive, true);
     assert.deepEqual(
@@ -54,7 +54,7 @@ describe("mcpPanelView", () => {
         ["claude.ai Portuni", "Portuni", "Off", []],
         ["linear", "Profile", "Needs sign-in", ["reconnect", "disable", "login"]],
         ["plugin:ctx:ctx", "Plugin", "Connected", ["reconnect", "disable"]],
-        ["off", "Profile", "Off", ["reconnect", "enable"]],
+        ["off", "Profile", "Off", ["enable"]],
         ["broken", "Profile", "Error", ["reconnect", "disable"]],
       ],
     );

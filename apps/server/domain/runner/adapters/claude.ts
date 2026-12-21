@@ -179,7 +179,7 @@ export interface CreateClaudeAdapterDeps {
   platform?: NodeJS.Platform;
   mcpListTimeoutMs?: number;
   mcpLoginTimeoutMs?: number;
-  // #713: where panel switches of the profile are snapshotted and undone;
+  // Where panel switches of the profile are snapshotted and undone;
   // by default a ledger file in the runner data dir.
   mcpProfileLedger?: McpProfileLedger;
 }
@@ -476,7 +476,7 @@ function isDefaultClaudeConfigDir(value: string, home: string): boolean {
   return strip(value) === strip(join(home, ".claude"));
 }
 
-// #713: the global config files a CLI started with this instance env may
+// The global config files a CLI started with this instance env may
 // read and write: `<config home>/.config.json` (the config home is
 // CLAUDE_CONFIG_DIR, else ~/.claude), which the CLI prefers while it
 // exists, and `<CLAUDE_CONFIG_DIR>/.claude.json`, else `~/.claude.json`.
@@ -671,7 +671,7 @@ interface RunTranslationState {
   disabledToolPrefixes: string[];
   // The same connectors by name: Portuni's, never switched back on.
   disabledConnectors: string[];
-  // #713: set once the panel switched a server on or off in this run; the
+  // Set once the panel switched a server on or off in this run; the
   // run's end then releases its holds on the profile ledger.
   mcpProfileHeld: boolean;
   mcpProfileRelease: Promise<void> | null;
@@ -1416,7 +1416,7 @@ export function createClaudeAdapter(deps: CreateClaudeAdapterDeps = {}): RunnerA
   }
 
   async function start(run: RunStart, sink: EventSink): Promise<import("../types.js").RunHandle> {
-    // #713: switches a process that quit with runs live left in a profile
+    // Switches a process that quit with runs live left in a profile
     // are written back before any CLI of this process reads it.
     await mcpProfileLedger.recover();
     const state = createState();
@@ -1998,7 +1998,7 @@ export function createClaudeAdapter(deps: CreateClaudeAdapterDeps = {}): RunnerA
       return state.ended || (state.capturedPid !== null && !isProcessAlive(state.capturedPid));
     }
 
-    // #713: the profile ledger's holds of this run, released once the
+    // The profile ledger's holds of this run, released once the
     // process is gone (the CLI no longer writes the file then). A hold
     // that lands after this releases itself (setMcpServer).
     function releaseMcpProfile(): Promise<void> {
@@ -2185,15 +2185,25 @@ export function createClaudeAdapter(deps: CreateClaudeAdapterDeps = {}): RunnerA
 
   // The profile's servers without a live run. The CLI connects to each
   // one to report its state; its output carries no credential, and only
-  // the parsed rows leave this function.
-  async function listMcpServers(input: { instanceEnv: Readonly<Record<string, string>> }): Promise<RunnerMcpServer[]> {
+  // the parsed rows leave this function. It runs in the thread's folder,
+  // where the live run runs: a server configured for that folder
+  // (`projects[<folder>].mcpServers`) is listed only from there.
+  async function listMcpServers(input: {
+    instanceEnv: Readonly<Record<string, string>>;
+    cwd?: string;
+  }): Promise<RunnerMcpServer[]> {
     const executable = await resolveExecutable();
     if (executable === null) throw new Error("no `claude` executable found");
     const stdout = await new Promise<string>((resolve, reject) => {
       exec(
         executable,
         ["mcp", "list"],
-        { timeout: mcpListTimeoutMs, cwd: execCwd(), env: buildEnv(input.instanceEnv), maxBuffer: 4 * 1024 * 1024 },
+        {
+          timeout: mcpListTimeoutMs,
+          cwd: input.cwd ?? execCwd(),
+          env: buildEnv(input.instanceEnv),
+          maxBuffer: 4 * 1024 * 1024,
+        },
         (err, out) => {
           if (err) {
             const e = err as Error & { code?: unknown; signal?: unknown };
@@ -2208,12 +2218,14 @@ export function createClaudeAdapter(deps: CreateClaudeAdapterDeps = {}): RunnerA
   }
 
   // `claude mcp login <name>` with the instance's env, in a pseudo-
-  // terminal (mcpLoginCommand). Its output holds the authorization URL;
-  // it is kept in memory to read the outcome and never logged.
+  // terminal (mcpLoginCommand), in the thread's folder as listMcpServers.
+  // Its output holds the authorization URL; it is kept in memory to read
+  // the outcome and never logged.
   async function loginMcpServer(input: {
     instanceEnv: Readonly<Record<string, string>>;
     name: string;
     signal: AbortSignal;
+    cwd?: string;
   }): Promise<RunnerMcpLoginResult> {
     if (input.signal.aborted) return { ok: false, error: "cancelled" };
     const executable = await resolveExecutable();
@@ -2258,7 +2270,7 @@ export function createClaudeAdapter(deps: CreateClaudeAdapterDeps = {}): RunnerA
       const timer = setTimeout(() => end("timeout"), mcpLoginTimeoutMs);
       try {
         child = spawnLogin(command.file, command.args, {
-          cwd: execCwd(),
+          cwd: input.cwd ?? execCwd(),
           env: command.env,
           detached: platform !== "win32",
           stdio: ["pipe", "pipe", "pipe"],

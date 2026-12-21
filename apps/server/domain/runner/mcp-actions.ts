@@ -1,4 +1,4 @@
-// #713: what a live run's MCP action did, read off the server's state
+// What a live run's MCP action did, read off the server's state
 // after it rather than off whether the runner's request resolved. The
 // Claude runner applies an enable or a reconnect and *then* rejects when
 // the server does not come up connected (SDK: "Server status:
