@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:e2e": "tsc -p e2e && playwright test -c e2e/playwright.config.ts"
   },
   "dependencies": {
     "@codemirror/lang-markdown": "^6.5.2",
@@ -46,6 +47,7 @@
     "use-stick-to-bottom": "1.1.6"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@tailwindcss/vite": "^4.3.3",
     "@types/cytoscape": "^3.31.0",
     "@types/node": "^26.6.2",

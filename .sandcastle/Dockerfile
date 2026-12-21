@@ -18,6 +18,15 @@ RUN apt-get update && apt-get install -y \
   libxdo-dev \
   && rm -rf /var/lib/apt/lists/*
 
+# Chromium for the web Playwright suite (npm run test:web). Debian's build,
+# not `playwright install`: this image runs arm64 on Apple silicon, and
+# Playwright's linux-arm64 Chromium download answered 403 from the loop's
+# container. The package brings its own system libraries; the suite finds
+# it through PORTUNI_E2E_CHROMIUM.
+RUN apt-get update && apt-get install -y chromium fonts-liberation \
+  && rm -rf /var/lib/apt/lists/*
+ENV PORTUNI_E2E_CHROMIUM=/usr/bin/chromium
+
 # GitHub CLI
 RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
   | dd of=/usr/share/keyrings/githubcli-archive-keyring.gpg \
