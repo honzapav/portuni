@@ -32,8 +32,8 @@
 // keeps their overlap to the moment before the CLI's write lands).
 
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, realpath, rename, rmdir, stat, unlink, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { mkdir, readFile, readlink, realpath, rename, rmdir, stat, unlink, writeFile } from "node:fs/promises";
+import { basename, dirname, join, resolve as resolvePath } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { restoreProfileMcpServer, snapshotProfileMcpServer } from "./claude-mcp.js";
 
@@ -41,6 +41,8 @@ interface LedgerEntry {
   configPath: string;
   name: string;
   disabledIn: string[];
+  // The file's folder did not exist at the snapshot.
+  folderMissing?: boolean;
 }
 
 export interface McpProfileLedger {
@@ -81,12 +83,36 @@ async function readProfile(path: string): Promise<ProfileRead> {
   }
 }
 
-async function resolved(path: string): Promise<string> {
+async function realFolder(path: string): Promise<string> {
   try {
     return await realpath(path);
-  } catch {
-    return path;
+  } catch (err) {
+    const parent = dirname(path);
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT" || parent === path) return path;
+    return join(await realFolder(parent), basename(path));
   }
+}
+
+// The file the CLI writes for this config path. Holds are keyed by it and
+// the CLI may create the file between a hold and its settle, so it must
+// not depend on whether the file exists. The CLI follows one link, with
+// `..` in its target taken as text, and renames its new file over what
+// that names, a second link included: a full realpath would name another
+// file.
+async function resolved(path: string): Promise<string> {
+  const folder = await realFolder(dirname(path));
+  const file = join(folder, basename(path));
+  const target = await readlink(file).catch(() => null);
+  if (target === null) return file;
+  const written = resolvePath(folder, target);
+  return join(await realFolder(dirname(written)), basename(written));
+}
+
+function isMissing(path: string): Promise<boolean> {
+  return stat(path).then(
+    () => false,
+    (err: NodeJS.ErrnoException) => err.code === "ENOENT",
+  );
 }
 
 async function writeBeside(path: string, text: string, mode: number): Promise<void> {
@@ -133,6 +159,11 @@ async function withProfileLock<T>(
 // (or has no file); false when it could not be read, locked or written.
 async function restoreEntry(entry: LedgerEntry, wait: (ms: number) => Promise<void>): Promise<boolean> {
   const target = await resolved(entry.configPath);
+  // The CLI writes nothing into a missing folder, so there is nothing to
+  // take back; kept, the snapshot would undo the user's own setting in a
+  // file put there later. A folder that was there may be an unmounted
+  // volume: its snapshot stays until it is back.
+  if (entry.folderMissing === true && (await isMissing(dirname(target)))) return true;
   const done = await withProfileLock(target, wait, async () => {
     const read = await readProfile(target);
     if (read.kind === "absent") return true;
@@ -264,7 +295,9 @@ export function createMcpProfileLedger(opts: McpProfileLedgerOptions): McpProfil
             continue;
           }
           const disabledIn = read.kind === "config" ? snapshotProfileMcpServer(read.config, name) : [];
-          entries.set(key, { entry: { configPath, name, disabledIn }, holders: new Set([runId]) });
+          const entry: LedgerEntry = { configPath, name, disabledIn };
+          if (await isMissing(dirname(configPath))) entry.folderMissing = true;
+          entries.set(key, { entry, holders: new Set([runId]) });
           created = true;
         }
         // Without the ledger file a normal end still restores; only a

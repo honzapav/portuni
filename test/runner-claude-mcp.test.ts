@@ -4,7 +4,7 @@
 // string holding the name), the adapter's listMcpServers/loginMcpServer
 // against a fake CLI, and the live run's mcpServers/setMcpServer.
 
-import { describe, it } from "node:test";
+import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
@@ -22,9 +22,31 @@ import {
 import { createMcpProfileLedger, type McpProfileLedger } from "../apps/server/domain/runner/claude-mcp-profile.js";
 import type { RunStart } from "../apps/server/domain/runner/types.js";
 import { queryFrom, sdkMessage } from "./helpers/sdk-fakes.js";
-import { lstat, mkdir, mkdtemp, readFile, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readFile, readlink, realpath, rename, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve as resolvePath } from "node:path";
+
+// The adapter reads the home folder, the profile and the runner data dir
+// from this process's env; the machine's own must never be one of them.
+const ISOLATED_ENV = ["HOME", "CLAUDE_CONFIG_DIR", "PORTUNI_DATA_DIR"] as const;
+const savedEnv = new Map<string, string | undefined>();
+let isolatedRoot = "";
+before(async () => {
+  isolatedRoot = await mkdtemp(join(tmpdir(), "portuni-claude-home-"));
+  for (const key of ISOLATED_ENV) savedEnv.set(key, process.env[key]);
+  process.env.HOME = join(isolatedRoot, "home");
+  process.env.CLAUDE_CONFIG_DIR = join(isolatedRoot, "home", ".claude");
+  process.env.PORTUNI_DATA_DIR = join(isolatedRoot, "data");
+  await mkdir(process.env.CLAUDE_CONFIG_DIR, { recursive: true });
+  await mkdir(process.env.PORTUNI_DATA_DIR, { recursive: true });
+});
+after(async () => {
+  for (const [key, value] of savedEnv) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  await rm(isolatedRoot, { recursive: true, force: true });
+});
 
 const SAMPLE_A = `Checking MCP server health…
 
@@ -653,7 +675,12 @@ describe("Claude adapter: the live run's MCP servers", () => {
       config.projects[cliKey] = entry;
       const list = (entry.disabledMcpServers ?? []).filter((n) => n !== name);
       entry.disabledMcpServers = enabled ? list : [...list, name];
-      await writeFile(file, JSON.stringify(config, null, 2));
+      // The CLI follows one link and renames a new file over its target.
+      const link = await readlink(file).catch(() => null);
+      const target = link === null ? file : resolvePath(await realpath(dirname(file)), link);
+      const mode = await stat(target).then((st) => st.mode & 0o777, () => 0o600);
+      await writeFile(`${target}.tmp`, JSON.stringify(config, null, 2), { mode });
+      await rename(`${target}.tmp`, target);
     };
   }
   // A ledger whose settle waits on nothing (the fake CLI has written by
@@ -934,6 +961,66 @@ describe("Claude adapter: the live run's MCP servers", () => {
     assert.deepEqual((await readJson(none.file)).projects?.[n.cwd].disabledMcpServers, []);
     await none.end();
     for (const d of [s, l, b, n]) await rm(d.root, { recursive: true, force: true });
+  });
+
+  // A dotfiles setup: the config folder is a link, or the file is one, to a
+  // file or to a further link; the last target may not exist yet.
+  const LINKED: ReadonlyArray<{ label: string; links: ReadonlyArray<[string, string]>; existing?: string }> = [
+    { label: "missing under a symlinked folder", links: [] },
+    { label: "a link to a missing file", links: [["profile/.claude.json", "../b.json"]] },
+    { label: "a link to a link to a missing file", links: [["profile/.claude.json", "../b.json"], ["b.json", "c.json"]] },
+    { label: "a link to a link to a file", links: [["profile/.claude.json", "../b.json"], ["b.json", "c.json"]], existing: "c.json" },
+  ];
+  for (const { label, links, existing } of LINKED) {
+    it(`a profile that is ${label} is restored before the run ends, a repeated switch too`, async () => {
+      const s = await scratch();
+      const link = join(s.root, "link");
+      await symlink(s.profile, link);
+      for (const [from, to] of links) await symlink(to, join(s.root, from));
+      if (existing) await writeFile(join(s.root, existing), JSON.stringify({ projects: {} }));
+      const t = testLedger(s.ledgerPath);
+      const run = await profileRun({ ...s, profile: link, cliKey: s.cwd, ledger: t.ledger });
+      for (const name of ["authy", "other", "authy"]) {
+        await run.handle.setMcpServer!(name, "disable");
+        await t.settled();
+        assert.deepEqual((await readJson(run.file)).projects?.[s.cwd].disabledMcpServers, []);
+      }
+      await run.end();
+      await assert.rejects(stat(s.ledgerPath), "no snapshot is left once the run ended");
+      await rm(s.root, { recursive: true, force: true });
+    });
+  }
+
+  it("a link into a missing folder leaves no snapshot behind to undo the user's own setting later", async () => {
+    const s = await scratch();
+    const file = join(s.profile, ".claude.json");
+    await symlink("../vol/c.json", file);
+    const { ledger } = testLedger(s.ledgerPath);
+    await ledger.hold("R1", [file], "authy");
+    await ledger.release("R1");
+    await assert.rejects(stat(s.ledgerPath), /ENOENT/);
+    const own: Profile = { projects: { [s.cwd]: { disabledMcpServers: ["authy"] } } };
+    await mkdir(join(s.root, "vol"));
+    await writeFile(join(s.root, "vol", "c.json"), JSON.stringify(own));
+    await ledger.hold("R2", [file], "authy");
+    await ledger.release("R2");
+    assert.deepEqual(await readJson(file), own);
+    await rm(s.root, { recursive: true, force: true });
+  });
+
+  it("a profile folder that is away during recovery keeps its snapshot until it is back", async () => {
+    const s = await scratch();
+    await writeFile(join(s.profile, ".claude.json"), JSON.stringify({ projects: {} }));
+    const first = await profileRun({ ...s, cliKey: s.cwd, ledger: testLedger(s.ledgerPath, { settle: false }).ledger });
+    await first.handle.setMcpServer!("authy", "disable");
+    const away = join(s.root, "away");
+    await rename(s.profile, away);
+    await testLedger(s.ledgerPath).ledger.recover();
+    await rename(away, s.profile);
+    await testLedger(s.ledgerPath).ledger.recover();
+    assert.deepEqual((await readJson(first.file)).projects?.[s.cwd].disabledMcpServers, []);
+    await assert.rejects(stat(s.ledgerPath), /ENOENT/);
+    await rm(s.root, { recursive: true, force: true });
   });
 });
 
