@@ -776,11 +776,17 @@ human verification.
   running process keeps its switch in memory, and the CLI merges later
   writes into a fresh read, so other runs starting meanwhile see the
   profile as it was. A snapshot is per file and server and shared by every
-  run of the process; when the last run holding it ends it is written
-  back again (the backstop for a late write). Every write back touches
-  only that server's name in every folder entry, goes to the file a
+  run of the process; the file is identified by the path the CLI writes
+  to (the real folder, one link of the file itself followed), whether or
+  not it exists yet, so a file the CLI creates after the hold is the held
+  one. When the last run holding it ends the snapshot is written back
+  again (the backstop for a late write). Every write back touches only
+  that server's name in every folder entry, goes to the file a
   symlink points at, under the CLI's own lock (`<file>.lock`, a directory;
-  stale after 10 s), beside the file and renamed over it. All ledger
+  stale after 10 s), beside the file and renamed over it. A snapshot taken
+  while the file's folder did not exist is dropped when the folder is still
+  missing at the end (the CLI writes nothing there); one taken from a folder
+  that is away only now waits for it. All ledger
   operations run in one queue. The ledger is kept in
   `claude-mcp-toggles.json` in the runner data dir, so a process that
   quits or dies with runs live leaves it, and the adapter writes it back
