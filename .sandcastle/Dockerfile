@@ -1,4 +1,7 @@
-FROM node:24-bookworm
+# The Debian release is named on purpose: opendal's prebuilt linux-x64-gnu
+# binary needs glibc >= 2.38 (trixie has 2.41), and the plain node:24 tag is
+# bookworm with 2.36, where the gate's server tests cannot load it on amd64.
+FROM node:24-trixie
 
 # Base tooling + Tauri 2 Linux build dependencies so the agent can run
 # `cargo check` / `cargo test` / `cargo clippy` in apps/desktop. libdbus-1-dev
@@ -47,7 +50,7 @@ RUN npm install -g @anthropic-ai/claude-code@latest
 # per-user rustup install. Version matches CI (stable) and Cargo.toml's
 # rust-version floor.
 ENV RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo PATH=/usr/local/cargo/bin:$PATH
-RUN curl -sSf https://sh.rustup.rs | sh -s -- -y --no-modify-path --profile minimal --component clippy \
+RUN curl -sSf https://sh.rustup.rs | sh -s -- -y --no-modify-path --profile minimal --component clippy --component rustfmt \
   && chmod -R a+w $RUSTUP_HOME $CARGO_HOME
 
 USER ${AGENT_UID}:${AGENT_GID}
