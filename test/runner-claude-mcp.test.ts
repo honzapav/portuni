@@ -324,9 +324,12 @@ function fakeSpawn(pid = 424242) {
   return { spawnLogin, spawned };
 }
 
-async function until(cond: () => boolean): Promise<void> {
-  for (let i = 0; i < 1000 && !cond(); i++) await new Promise((r) => setImmediate(r));
-  assert.ok(cond(), "condition never held");
+// Bounded by time, not by event-loop turns: a sign-in with a folder reads the
+// profile from disk, and idle turns can run out before that read completes.
+async function until(cond: () => boolean, timeoutMs = 5000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!cond() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 5));
+  assert.ok(cond(), `condition never held within ${timeoutMs}ms`);
 }
 
 describe("Claude adapter loginMcpServer (fake CLI)", () => {
