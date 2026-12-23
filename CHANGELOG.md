@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.34.0](https://github.com/honzapav/portuni/compare/v0.33.0...v0.34.0) (2026-12-23)
+
+
+### Features
+
+* **runner,web:** / menu of CLI commands and skills in the composer ([#729](https://github.com/honzapav/portuni/issues/729)) ([445870b](https://github.com/honzapav/portuni/commit/445870bcf595c1e20cac0389bc654aaa5486b08b))
+* **runner,web:** context breakdown and plan limits behind the context ring ([#731](https://github.com/honzapav/portuni/issues/731)) ([a982735](https://github.com/honzapav/portuni/commit/a982735ff7ea51b6a22f198e24f7b1e77b423593))
+* **runner,web:** the thread's MCP server panel -- state, reconnect, turn off, sign in ([#734](https://github.com/honzapav/portuni/issues/734)) ([8de84ba](https://github.com/honzapav/portuni/commit/8de84bae57f39b146552d022e42c28387503c5d5))
+* **web,sync:** file row shows when it was last modified and who uploaded it ([#733](https://github.com/honzapav/portuni/issues/733)) ([313cb7b](https://github.com/honzapav/portuni/commit/313cb7b79ff32528e05b32de26b2e3a4af569dd1))
+
+
+### Bug Fixes
+
+* **db-import:** leave generated columns out of the import INSERT ([#724](https://github.com/honzapav/portuni/issues/724)) ([1dca8a2](https://github.com/honzapav/portuni/commit/1dca8a24ff43370a8a6b65412dc761733b7db024))
+* **deps:** bump vite and semver in site lockfiles ([#700](https://github.com/honzapav/portuni/issues/700)) ([c2f0bcb](https://github.com/honzapav/portuni/commit/c2f0bcb33355babbd6b93cd2eb79764face68c3e))
+* **deps:** bump vite to 8.4.2 (GHSA-p4f5-76q4-ffq7) ([#699](https://github.com/honzapav/portuni/issues/699)) ([d302af4](https://github.com/honzapav/portuni/commit/d302af42c4517026e04bbed1b8fd50dd29323051))
+* **deps:** bump vite to 8.4.2 in apps/web and sites/docs (GHSA-p4f5-76q4-ffq7) ([d302af4](https://github.com/honzapav/portuni/commit/d302af42c4517026e04bbed1b8fd50dd29323051))
+* **deps:** patch domutils and postcss-selector-parser advisories ([#751](https://github.com/honzapav/portuni/issues/751)) ([f1222b8](https://github.com/honzapav/portuni/commit/f1222b8c4993fe0ed6582ca10c52161634134884))
+* **runner:** take an MCP switch back out of a profile created behind a symlink ([#746](https://github.com/honzapav/portuni/issues/746)) ([6156b9f](https://github.com/honzapav/portuni/commit/6156b9f5305840e5f308b4291dd26ba85ecd9292))
+* **sandcastle:** obraz loopu na Debianu trixie (glibc 2.41) ([#744](https://github.com/honzapav/portuni/issues/744)) ([8bd7b75](https://github.com/honzapav/portuni/commit/8bd7b753efd47792b3db74fef2e102e6b42629c8))
+* **sandcastle:** obraz loopu na Debianu trixie kvůli glibc pro opendal ([8bd7b75](https://github.com/honzapav/portuni/commit/8bd7b753efd47792b3db74fef2e102e6b42629c8))
+* **server:** deploy check accepts PRs merged with a merge commit ([#696](https://github.com/honzapav/portuni/issues/696)) ([19f2522](https://github.com/honzapav/portuni/commit/19f25227a94f27380a31c9eaf5e920cd433b32d2))
+* **sync:** large files download from central as a stream in a team workspace ([#722](https://github.com/honzapav/portuni/issues/722)) ([fd17e5c](https://github.com/honzapav/portuni/commit/fd17e5c2aad1cd56f015c540b032d7e01483a7cc))
+* **web:** a file's relative time catches up when the window is shown again ([#739](https://github.com/honzapav/portuni/issues/739)) ([82d93ae](https://github.com/honzapav/portuni/commit/82d93ae3225043178323c902b899c574e796f88a))
+* **web:** the chat activity's open state is the thread's and is remembered ([#720](https://github.com/honzapav/portuni/issues/720)) ([0d4fdb8](https://github.com/honzapav/portuni/commit/0d4fdb84c0ab97b2658a7e3df7ae62a62beb24bf))
+
 ## [0.33.0](https://github.com/honzapav/portuni/compare/v0.32.4...v0.33.0) (2026-12-11)
 
 
