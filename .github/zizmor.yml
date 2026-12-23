@@ -1,0 +1,11 @@
+# zizmor: every action and reusable workflow is pinned to a commit hash. The only
+# exception are the reusable workflows of the shared CI recipe, called at its main
+# branch. zizmor has no wildcard for a path inside a repository, so each workflow
+# is listed.
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        "honzapav/ci-recipe/.github/workflows/ci.yml": ref-pin
+        "honzapav/ci-recipe/.github/workflows/protected-files.yml": ref-pin
+        "*": hash-pin
