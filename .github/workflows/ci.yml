@@ -23,6 +23,7 @@ jobs:
     name: CI
     permissions:
       contents: read
+      actions: read # the recipe reads workflow runs (Build and test reuse, Revoke approval)
     uses: honzapav/ci-recipe/.github/workflows/ci.yml@main
     with:
       node-version: '24'
