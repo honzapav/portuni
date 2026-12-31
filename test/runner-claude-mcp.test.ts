@@ -22,9 +22,10 @@ import {
 import { createMcpProfileLedger, type McpProfileLedger } from "../apps/server/domain/runner/claude-mcp-profile.js";
 import type { RunStart } from "../apps/server/domain/runner/types.js";
 import { queryFrom, sdkMessage } from "./helpers/sdk-fakes.js";
-import { lstat, mkdir, mkdtemp, readFile, readlink, realpath, rename, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readFile, readlink, realpath, rename, rm, rmdir, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve as resolvePath } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 
 // The adapter reads the home folder, the profile and the runner data dir
 // from this process's env; the machine's own must never be one of them.
@@ -662,34 +663,50 @@ describe("Claude adapter: the live run's MCP servers", () => {
     mcpServers?: Record<string, unknown>;
     projects?: Record<string, { hasTrustDialogAccepted?: boolean; disabledMcpServers?: string[] }>;
   };
-  function fakeCli(file: string, cliKey: string) {
+  function fakeCli(file: string, cliKey: string, keepLock = false) {
     return async (name: string, enabled: boolean): Promise<void> => {
-      let config: Profile = {};
-      try {
-        config = JSON.parse(await readFile(file, "utf8")) as Profile;
-      } catch {
-        // the CLI creates the file
-      }
-      config.projects ??= {};
-      const entry = config.projects[cliKey] ?? {};
-      config.projects[cliKey] = entry;
-      const list = (entry.disabledMcpServers ?? []).filter((n) => n !== name);
-      entry.disabledMcpServers = enabled ? list : [...list, name];
       // The CLI follows one link and renames a new file over its target.
       const link = await readlink(file).catch(() => null);
       const target = link === null ? file : resolvePath(await realpath(dirname(file)), link);
-      const mode = await stat(target).then((st) => st.mode & 0o777, () => 0o600);
-      await writeFile(`${target}.tmp`, JSON.stringify(config, null, 2), { mode });
-      await rename(`${target}.tmp`, target);
+      // The CLI reads and writes under this lock; without it a write back
+      // that lands in between is lost.
+      const lock = `${target}.lock`;
+      for (;;) {
+        try {
+          await mkdir(lock);
+          break;
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+          await sleep(1);
+        }
+      }
+      try {
+        let config: Profile = {};
+        try {
+          config = JSON.parse(await readFile(file, "utf8")) as Profile;
+        } catch {
+          // the CLI creates the file
+        }
+        config.projects ??= {};
+        const entry = config.projects[cliKey] ?? {};
+        config.projects[cliKey] = entry;
+        const list = (entry.disabledMcpServers ?? []).filter((n) => n !== name);
+        entry.disabledMcpServers = enabled ? list : [...list, name];
+        const mode = await stat(target).then((st) => st.mode & 0o777, () => 0o600);
+        await writeFile(`${target}.tmp`, JSON.stringify(config, null, 2), { mode });
+        await rename(`${target}.tmp`, target);
+      } finally {
+        if (!keepLock) await rmdir(lock);
+      }
     };
   }
-  // A ledger whose settle waits on nothing (the fake CLI has written by
+  // A ledger whose settle waits only a moment (the fake CLI has written by
   // the time its toggle resolves) and whose settles the test can await.
   function testLedger(
     path: string | null,
     opts: { settle?: boolean; beforeHold?: () => Promise<void>; wait?: (ms: number) => Promise<void> } = {},
   ) {
-    const inner = createMcpProfileLedger({ path: () => path, wait: opts.wait ?? (async () => undefined) });
+    const inner = createMcpProfileLedger({ path: () => path, wait: opts.wait ?? (() => sleep(1)) });
     const settles: Promise<void>[] = [];
     const ledger: McpProfileLedger = {
       ...inner,
@@ -714,6 +731,7 @@ describe("Claude adapter: the live run's MCP servers", () => {
     runId?: string;
     cliFile?: string;
     configDir?: string;
+    cliKeepsLock?: boolean;
   }) {
     let release: () => void = () => undefined;
     const held = new Promise<void>((r) => {
@@ -721,7 +739,7 @@ describe("Claude adapter: the live run's MCP servers", () => {
     });
     const file = opts.cliFile ?? join(opts.profile, ".claude.json");
     const toggled: string[] = [];
-    const cli = fakeCli(file, opts.cliKey);
+    const cli = fakeCli(file, opts.cliKey, opts.cliKeepsLock);
     const query = ((_params: { prompt: unknown; options?: Options }) => {
       async function* gen(): AsyncGenerator<SDKMessage, void> {
         yield INIT;
@@ -901,8 +919,7 @@ describe("Claude adapter: the live run's MCP servers", () => {
         if (waits === 3) await rm(lock, { recursive: true, force: true });
       },
     });
-    const run = await profileRun({ ...s, cliKey: s.cwd, ledger: t.ledger });
-    await mkdir(lock);
+    const run = await profileRun({ ...s, cliKey: s.cwd, ledger: t.ledger, cliKeepsLock: true });
     await run.handle.setMcpServer!("authy", "disable");
     await t.settled();
     assert.equal(writtenUnderLock, false, "nothing written while the CLI held the lock");
