@@ -54,7 +54,7 @@
     "@types/pg": "8.23.1",
     "@types/ws": "^8.18.1",
     "esbuild": "^0.28.2",
-    "i18next-cli": "^1.83.0",
+    "i18next-cli": "^1.100.1",
     "oxlint": "1.96.0",
     "oxlint-tsgolint": "7.0.2009",
     "simple-git-hooks": "^2.14.0",
