@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.34.1](https://github.com/honzapav/portuni/compare/v0.34.0...v0.34.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **deps:** bump ws to 8.23.4 to patch four DoS advisories ([#762](https://github.com/honzapav/portuni/issues/762)) ([bb34cb2](https://github.com/honzapav/portuni/commit/bb34cb29eb7ee983148abc18cc00fcbecc11f085))
+
 ## [0.34.0](https://github.com/honzapav/portuni/compare/v0.33.0...v0.34.0) (2026-12-23)
 
 
